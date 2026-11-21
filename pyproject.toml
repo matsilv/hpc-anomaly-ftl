@@ -8,7 +8,10 @@ license-files = ["LICENSE"]
 authors = [{ name = "Mattia Silvestri" }]
 requires-python = ">=3.11"
 # Runtime dependencies (torch, flwr, pandas, ...) are added in the phase that needs them.
-dependencies = []
+dependencies = [
+    "numpy>=2",
+    "torch>=2.15,<2.16",
+]
 
 [dependency-groups]
 dev = [
@@ -16,6 +19,15 @@ dev = [
     "ruff>=0.6",
     "pre-commit>=3",
 ]
+
+# CPU-only PyTorch wheels (the default PyPI wheels pull in CUDA libraries).
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
 
 [build-system]
 requires = ["hatchling"]
