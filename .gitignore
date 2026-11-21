@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.venv/
+.windowsvenv/
+.pytest_cache/
+.ruff_cache/
+dist/
+mlruns/
+mlartifacts/
+data/raw/
+data/processed/
+*.parquet
+.ipynb_checkpoints/
+
+# Private study/planning notes (not published)
+ROADMAP.md
+PROGRESS.md
+NOTES.md
+
+# Personal editor settings (Windows interpreter path)
+.vscode/settings.json
