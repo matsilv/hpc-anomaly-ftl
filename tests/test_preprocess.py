@@ -1,0 +1,63 @@
+"""Tests for preprocessing, on small synthetic node files shaped like the M100 Parquets."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from hpc_anomaly_ftl.data.preprocess import align_core_columns, clean, load_node
+
+
+def _node_frame(core_ids: list[int], labels: list, n: int | None = None) -> pd.DataFrame:
+    n = n or len(labels)
+    rng = np.random.default_rng(0)
+    data = {"timestamp": pd.date_range("2021-01-01", periods=n, freq="15min", tz="UTC")}
+    data["ambient_avg"] = rng.uniform(20, 30, n)
+    for c in core_ids:
+        data[f"p0_core{c}_temp_avg"] = rng.uniform(40, 60, n)
+    data["value"] = pd.array(labels, dtype="Int32")
+    return pd.DataFrame(data)
+
+
+def test_core_columns_aligned_by_rank() -> None:
+    a = align_core_columns(_node_frame([8, 9, 12], [0, 0]))
+    b = align_core_columns(_node_frame([4, 5, 22], [0, 0]))
+    assert list(a.columns) == list(b.columns)
+    assert "p0_core0_temp_avg" in a.columns and "p0_core2_temp_avg" in a.columns
+
+
+def test_clean_keeps_ok_and_critical_with_complete_features() -> None:
+    df = _node_frame([0], [0, 2, 3, None, 0, 2])
+    df.loc[5, "ambient_avg"] = np.nan  # a CRITICAL row with a missing feature
+    out, lost = clean(df)
+    assert out["value"].tolist() == [0, 2, 0]
+    assert lost == 1
+
+
+def test_load_node_split_scaling_and_labels(tmp_path: Path) -> None:
+    labels = [0] * 70 + [2] * 10 + [0] * 15 + [2] * 5  # 100 rows; anomalies in train and test
+    df = _node_frame([3, 7], labels)
+    df.loc[95:, "ambient_avg"] = 100.0  # test values far above the training range
+    path = tmp_path / "5.parquet"
+    df.to_parquet(path)
+
+    d = load_node(path, train_fraction=0.8)
+    assert d.node_id == 5
+    assert d.train_anomalies_excluded == 10
+    assert len(d.x_train) == 70  # normal training rows only
+    assert len(d.x_test) == 20 and d.y_test.sum() == 5  # temporal: last 20 rows
+    assert d.x_train.min() >= 0 and d.x_train.max() <= 1  # fitted on these rows
+    amb = d.feature_names.index("ambient_avg")
+    assert d.x_test[:, amb].max() > 1  # not clipped: out-of-range stays visible
+    assert d.x_train.dtype == np.float32
+
+
+def test_long_critical_episodes_are_excluded(tmp_path: Path) -> None:
+    # 1-hour episode (4 rows) is kept as anomaly; 2-day episode (192 rows) is an outage.
+    labels = [0] * 100 + [2] * 4 + [0] * 100 + [2] * 192 + [0] * 104
+    path = tmp_path / "7.parquet"
+    _node_frame([0, 1], labels).to_parquet(path)
+    d = load_node(path, train_fraction=0.6, max_episode_hours=24)
+    assert d.outage_rows_excluded == 192
+    total_anomalies = d.train_anomalies_excluded + int(d.y_test.sum())
+    assert total_anomalies == 4

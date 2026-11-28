@@ -11,6 +11,8 @@ requires-python = ">=3.11"
 dependencies = [
     "flwr[simulation]>=1.44,<1.45",
     "numpy>=2",
+    "pandas>=2",
+    "pyarrow>=17",
     "torch>=2.15,<2.16",
 ]
 
