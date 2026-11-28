@@ -9,24 +9,28 @@ from hpc_anomaly_ftl.client_app import app as client_app
 from hpc_anomaly_ftl.model import DenseAutoencoder
 from hpc_anomaly_ftl.server_app import run_fedavg
 
+# The ServerApp's main function returns nothing, so the test's version stores the
+# strategy result here, where the test can read it after the simulation.
+RESULTS: list[Result] = []
+server_app_for_test = ServerApp()
+
+
+@server_app_for_test.main()
+def store_result(grid: Grid, context: Context) -> None:
+    RESULTS.append(run_fedavg(grid, context))
+
 
 def test_mini_federation_runs_and_improves() -> None:
-    results: list[Result] = []
-    server_app = ServerApp()
-
-    @server_app.main()
-    def main(grid: Grid, context: Context) -> None:
-        results.append(run_fedavg(grid, context))
-
+    RESULTS.clear()
     run_simulation(
-        server_app=server_app,
+        server_app=server_app_for_test,
         client_app=client_app,
         num_supernodes=3,
         backend_config={"client_resources": {"num_cpus": 1, "num_gpus": 0.0}},
     )
 
-    assert len(results) == 1
-    result = results[0]
+    assert len(RESULTS) == 1
+    result = RESULTS[0]
 
     # Federated evaluation: mean reconstruction error of the global model on the
     # nodes' held-out data, one value per round (rounds 1, 2, 3).

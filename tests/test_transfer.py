@@ -47,7 +47,9 @@ def test_keep_decoder_configuration_copies_weights() -> None:
 def test_selective_unfreezing() -> None:
     g = _model()
     m = transfer_model(g, trainable=encoder_tail(g, 2) + decoder_layers(g))
-    flags = [all(p.requires_grad for p in block.parameters()) for block in m.encoder]
+    flags = []
+    for block in m.encoder:
+        flags.append(all(p.requires_grad for p in block.parameters()))
     assert flags == [False, False, False, True, True]
 
 

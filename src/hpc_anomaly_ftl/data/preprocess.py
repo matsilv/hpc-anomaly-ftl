@@ -1,13 +1,13 @@
 """Turn one node's Parquet file into model-ready arrays.
 
-Decisions (see PROGRESS.md):
+Decisions:
 - label `value`: 0 (OK) = normal, 2 (CRITICAL) = anomaly; other values / missing -> dropped
 - rows with any missing feature -> dropped (as in the paper)
 - per-core CPU temperatures re-indexed by rank, so every node has the same 352 features
 - CRITICAL episodes longer than `max_episode_hours` (default 24 h) -> dropped: treated as
   outages/maintenance, not as anomalies to detect; counted in `outage_rows_excluded`
 - temporal split per node: first 60% of rows for training, last 40% for test (more real
-  anomaly episodes in test than 80/20 on this data; see PROGRESS.md)
+  anomaly episodes in test than 80/20 on this data)
 - training set = normal rows only (the model learns "normal")
 - min-max scaling fitted on the node's normal training rows only; test values are not
   clipped, so values outside the training range raise the reconstruction error
@@ -51,19 +51,33 @@ def align_core_columns(df: pd.DataFrame) -> pd.DataFrame:
     Nodes have 16 active cores per socket but with different physical ids, so the raw
     column names differ between nodes.
     """
-    cores: dict[str, list[int]] = {}
+    # 1. Collect the physical core ids present on each socket, e.g. {"0": {8, 9, ..., 23}}.
+    core_ids: dict[str, set[int]] = {}
     for col in df.columns:
-        if m := CORE_COL.match(col):
-            cores.setdefault(m["socket"], []).append(int(m["core"]))
-    rank = {s: {c: k for k, c in enumerate(sorted(set(ids)))} for s, ids in cores.items()}
+        match = CORE_COL.match(col)
+        if match:
+            socket = match["socket"]
+            if socket not in core_ids:
+                core_ids[socket] = set()
+            core_ids[socket].add(int(match["core"]))
 
-    def new_name(col: str) -> str:
-        m = CORE_COL.match(col)
-        if not m:
-            return col
-        return f"p{m['socket']}_core{rank[m['socket']][int(m['core'])]}_temp_{m['stat']}"
+    # 2. Rank them per socket: the smallest id becomes 0, the next 1, and so on.
+    rank: dict[str, dict[int, int]] = {}
+    for socket, ids in core_ids.items():
+        rank[socket] = {}
+        for position, core_id in enumerate(sorted(ids)):
+            rank[socket][core_id] = position
 
-    return df.rename(columns=new_name)
+    # 3. Build the old-name -> new-name mapping for the core columns only.
+    new_names: dict[str, str] = {}
+    for col in df.columns:
+        match = CORE_COL.match(col)
+        if match:
+            socket = match["socket"]
+            position = rank[socket][int(match["core"])]
+            new_names[col] = f"p{socket}_core{position}_temp_{match['stat']}"
+
+    return df.rename(columns=new_names)
 
 
 def long_episode_mask(df: pd.DataFrame, max_rows: int) -> pd.Series:
@@ -102,6 +116,14 @@ def fit_minmax(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return lo, np.where(span > 0, span, 1.0)
 
 
+def apply_minmax(
+    frame: pd.DataFrame, features: list[str], lo: np.ndarray, span: np.ndarray
+) -> np.ndarray:
+    """Scale `frame[features]` with given minimum and range. No clipping."""
+    x = frame[features].to_numpy()
+    return ((x - lo) / span).astype(np.float32)
+
+
 def load_node(
     path: Path,
     train_fraction: float = DEFAULT_TRAIN_FRACTION,
@@ -116,13 +138,12 @@ def load_node(
 
     normal_train = train[train[LABEL_COL] == NORMAL]
     lo, span = fit_minmax(normal_train[features].to_numpy())
-    scale = lambda frame: ((frame[features].to_numpy() - lo) / span).astype(np.float32)  # noqa: E731
 
     return NodeData(
         node_id=int(Path(path).stem),
         feature_names=features,
-        x_train=scale(normal_train),
-        x_test=scale(test),
+        x_train=apply_minmax(normal_train, features, lo, span),
+        x_test=apply_minmax(test, features, lo, span),
         y_test=(test[LABEL_COL] == ANOMALY).to_numpy().astype(np.int8),
         train_anomalies_excluded=int((train[LABEL_COL] == ANOMALY).sum()),
         anomalies_lost_to_missing=lost,
@@ -130,9 +151,20 @@ def load_node(
     )
 
 
+def node_files(rack_dir: Path) -> list[Path]:
+    """Node Parquet files of a rack, sorted by node number (2, 3, ..., 10, not 10, 2, 3)."""
+    files = list(rack_dir.glob("*.parquet"))
+    files.sort(key=node_number)
+    return files
+
+
+def node_number(path: Path) -> int:
+    return int(path.stem)
+
+
 def summarise(rack_dir: Path) -> pd.DataFrame:
     rows = []
-    for path in sorted(rack_dir.glob("*.parquet"), key=lambda p: int(p.stem)):
+    for path in node_files(rack_dir):
         d = load_node(path)
         rows.append(
             {
