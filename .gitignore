@@ -19,3 +19,6 @@ NOTES.md
 
 # Personal editor settings (Windows interpreter path)
 .vscode/settings.json
+
+# Papers (copyrighted, never publish)
+*.pdf
