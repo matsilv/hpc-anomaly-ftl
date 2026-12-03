@@ -97,6 +97,32 @@ def reconstruction_errors(model: nn.Module, x: Tensor) -> Tensor:
     return ((model(x) - x) ** 2).mean(dim=1)
 
 
+@torch.no_grad()
+def feature_error_scale(model: nn.Module, x_train: Tensor) -> Tensor:
+    """Typical squared reconstruction error of each feature on the (normal) training rows.
+
+    Used by `normalized_reconstruction_errors`. A small floor avoids dividing by ~0 for
+    features the model reconstructs almost perfectly.
+    """
+    model.eval()
+    per_feature = ((model(x_train) - x_train) ** 2).mean(dim=0)  # one value per feature
+    return torch.clamp(per_feature, min=1e-8)
+
+
+@torch.no_grad()
+def normalized_reconstruction_errors(model: nn.Module, x: Tensor, scale: Tensor) -> Tensor:
+    """Anomaly score per row with every feature on the same footing.
+
+    Each feature's squared error is divided by its typical error on normal training rows
+    (`scale`, from `feature_error_scale`), then averaged. A value of 1 means "as wrong as
+    usual"; large values mean "much worse than usual" on some features. Without this, a
+    few sensors with large errors dominate the plain mean squared error.
+    """
+    model.eval()
+    squared = (model(x) - x) ** 2
+    return (squared / scale).mean(dim=1)
+
+
 def fit_threshold(train_errors: Tensor, percentile: float = DEFAULT_PERCENTILE) -> float:
     """Threshold = given percentile of the reconstruction errors on the (normal) training data."""
     return torch.quantile(train_errors, percentile / 100).item()

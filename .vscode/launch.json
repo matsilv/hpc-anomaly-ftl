@@ -238,6 +238,15 @@
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "justMyCode": true
+    },
+    {
+      "name": "Model selection on validation (15 nodes, seed 0, ~30-40 min)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.model_selection",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
     }
   ]
 }

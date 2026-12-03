@@ -28,7 +28,8 @@ TIME_COL = "timestamp"
 LABEL_COL = "value"
 NORMAL, ANOMALY = 0, 2
 ROWS_PER_HOUR = 4  # 15-minute rows
-DEFAULT_TRAIN_FRACTION = 0.6
+DEFAULT_TRAIN_FRACTION = 0.6  # end of the training period; the test set is the rest
+DEFAULT_VAL_FRACTION = 0.1  # last part of the training period, used for model selection
 DEFAULT_MAX_EPISODE_HOURS = 24.0
 CORE_COL = re.compile(r"^p(?P<socket>\d+)_core(?P<core>\d+)_temp_(?P<stat>avg|std|min|max)$")
 
@@ -38,6 +39,8 @@ class NodeData:
     node_id: int
     feature_names: list[str]
     x_train: np.ndarray  # normal training rows, scaled (float32)
+    x_val: np.ndarray  # all validation rows (end of the training period), scaled (float32)
+    y_val: np.ndarray  # 1 = anomaly, 0 = normal
     x_test: np.ndarray  # all test rows, scaled with the training statistics (float32)
     y_test: np.ndarray  # 1 = anomaly, 0 = normal
     train_anomalies_excluded: int
@@ -188,10 +191,15 @@ def load_node(
     max_episode_hours: float | None = DEFAULT_MAX_EPISODE_HOURS,
     split: str = "temporal",
     split_seed: int = 0,
+    val_fraction: float = DEFAULT_VAL_FRACTION,
 ) -> NodeData:
     """Load, clean, split and scale one node.
 
-    Our setup (default): temporal split, CRITICAL episodes > 24 h excluded.
+    Our setup (default): temporal split, CRITICAL episodes > 24 h excluded. Rows (in time
+    order): training 0-50%, validation 50-60%, test 60-100%. The validation rows are the
+    last `val_fraction` of all rows, taken from the end of the training period; they keep
+    their labels and are used only to choose between model variants.
+    `val_fraction=0` gives no validation set (training 0-60%).
     "Paper-like" comparison: `split="random"`, `train_fraction=0.8`,
     `max_episode_hours=None` (keep all CRITICAL episodes).
     """
@@ -210,6 +218,14 @@ def load_node(
         raise ValueError(f"split must be 'temporal' or 'random', got {split!r}")
     features = sorted(df.columns.drop([TIME_COL, LABEL_COL]))  # same order on every node
 
+    # Validation = the last `val_fraction` of all rows, taken from the end of the training part.
+    n_val = int(len(df) * val_fraction)
+    if n_val > 0:
+        val = train.iloc[len(train) - n_val :]
+        train = train.iloc[: len(train) - n_val]
+    else:
+        val = train.iloc[0:0]  # empty
+
     normal_train = train[train[LABEL_COL] == NORMAL]
     lo, span = fit_minmax(normal_train[features].to_numpy())
 
@@ -217,6 +233,8 @@ def load_node(
         node_id=int(Path(path).stem),
         feature_names=features,
         x_train=apply_minmax(normal_train, features, lo, span),
+        x_val=apply_minmax(val, features, lo, span),
+        y_val=(val[LABEL_COL] == ANOMALY).to_numpy().astype(np.int8),
         x_test=apply_minmax(test, features, lo, span),
         y_test=(test[LABEL_COL] == ANOMALY).to_numpy().astype(np.int8),
         train_anomalies_excluded=int((train[LABEL_COL] == ANOMALY).sum()),

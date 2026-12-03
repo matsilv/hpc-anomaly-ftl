@@ -1,0 +1,120 @@
+"""Choose the anomaly detector on the VALIDATION set (end of the training period).
+
+Variants declared before any measurement (see PROGRESS.md, 2026-12-03):
+- AE-0: current autoencoder (latent 20), plain mean squared reconstruction error;
+- AE-1: same trained model, per-feature normalised reconstruction error;
+- AE-2: smaller bottleneck (latent 8), per-feature normalised reconstruction error;
+- reference: model-free z-distance (distance from the normal training mean, z-scored).
+
+Selection rule: the variant with the highest mean validation ROC-AUC over the nodes that
+have anomalies in their validation window. The test rows are never loaded into a metric here.
+
+Usage (all 15 nodes, seed 0, about 30-40 minutes):
+    python -m hpc_anomaly_ftl.model_selection
+"""
+
+import argparse
+from pathlib import Path
+
+import mlflow
+import numpy as np
+import pandas as pd
+import torch
+from sklearn.metrics import average_precision_score, roc_auc_score
+
+from hpc_anomaly_ftl import task
+from hpc_anomaly_ftl.data.partition import usable_nodes
+from hpc_anomaly_ftl.data.preprocess import NodeData, load_node
+from hpc_anomaly_ftl.model import DenseAutoencoder
+
+EXPERIMENT_NAME = "model-selection"
+
+
+def train_autoencoder(node_data: NodeData, latent: int, seed: int) -> DenseAutoencoder:
+    torch.manual_seed(seed)
+    model = DenseAutoencoder(input_dim=node_data.x_train.shape[1], latent=latent)
+    task.train(model, torch.from_numpy(node_data.x_train), seed=seed)
+    return model
+
+
+def z_distance(node_data: NodeData) -> np.ndarray:
+    """Model-free score of the validation rows (see diagnostics.py)."""
+    mean = node_data.x_train.mean(axis=0)
+    std = node_data.x_train.std(axis=0)
+    std = np.where(std > 0, std, 1.0)
+    return (((node_data.x_val - mean) / std) ** 2).mean(axis=1)
+
+
+def validation_scores(node_data: NodeData, seed: int) -> dict[str, np.ndarray]:
+    """Anomaly scores of the validation rows for every variant."""
+    x_train = torch.from_numpy(node_data.x_train)
+    x_val = torch.from_numpy(node_data.x_val)
+
+    model_20 = train_autoencoder(node_data, latent=20, seed=seed)
+    scale_20 = task.feature_error_scale(model_20, x_train)
+    model_8 = train_autoencoder(node_data, latent=8, seed=seed)
+    scale_8 = task.feature_error_scale(model_8, x_train)
+
+    return {
+        "AE-0": task.reconstruction_errors(model_20, x_val).numpy(),
+        "AE-1": task.normalized_reconstruction_errors(model_20, x_val, scale_20).numpy(),
+        "AE-2": task.normalized_reconstruction_errors(model_8, x_val, scale_8).numpy(),
+        "z-distance": z_distance(node_data),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Choose the detector on the validation set.")
+    parser.add_argument("--nodes", type=int, nargs="+", default=usable_nodes())
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--rack-dir", type=Path, default=Path("data/raw/rack0"))
+    parser.add_argument("--out", type=Path, default=Path("results/model_selection_val.csv"))
+    args = parser.parse_args()
+
+    mlflow.set_experiment(EXPERIMENT_NAME)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    rows = []
+
+    for node in args.nodes:
+        node_data = load_node(args.rack_dir / f"{node}.parquet")
+        n_anomalies = int(node_data.y_val.sum())
+        n_val = len(node_data.y_val)
+        print(f"\n=== node {node}: {n_val} validation rows, {n_anomalies} anomalies ===")
+        if n_anomalies == 0:
+            print("    no anomalies in validation: skipped (ROC-AUC undefined)")
+            continue
+
+        scores = validation_scores(node_data, args.seed)
+        for variant, values in scores.items():
+            row = {
+                "node": node,
+                "variant": variant,
+                "seed": args.seed,
+                "val_anomalies": n_anomalies,
+                "val_roc_auc": roc_auc_score(node_data.y_val, values),
+                "val_pr_auc": average_precision_score(node_data.y_val, values),
+                "val_anomaly_share": float(node_data.y_val.mean()),
+            }
+            rows.append(row)
+            with mlflow.start_run(run_name=f"{variant}-node{node}-seed{args.seed}"):
+                mlflow.set_tags({"node": node, "variant": variant})
+                mlflow.log_params({"node": node, "variant": variant, "seed": args.seed})
+                mlflow.log_metrics(
+                    {"val_roc_auc": row["val_roc_auc"], "val_pr_auc": row["val_pr_auc"]}
+                )
+            print(
+                f"    {variant:10s} ROC-AUC {row['val_roc_auc']:.3f}"
+                f"  PR-AUC {row['val_pr_auc']:.3f} (random {row['val_anomaly_share']:.3f})"
+            )
+        pd.DataFrame(rows).to_csv(args.out, index=False)
+
+    table = pd.DataFrame(rows)
+    summary = table.groupby("variant")[["val_roc_auc", "val_pr_auc"]].mean()
+    summary = summary.sort_values("val_roc_auc", ascending=False)
+    print("\nMean over nodes with validation anomalies:")
+    print(summary.round(3).to_string())
+    print(f"\nResults: {args.out}")
+
+
+if __name__ == "__main__":
+    main()

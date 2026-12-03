@@ -1,7 +1,14 @@
 import torch
 
 from hpc_anomaly_ftl.model import DenseAutoencoder
-from hpc_anomaly_ftl.task import fit_threshold, predict, reconstruction_errors, train
+from hpc_anomaly_ftl.task import (
+    feature_error_scale,
+    fit_threshold,
+    normalized_reconstruction_errors,
+    predict,
+    reconstruction_errors,
+    train,
+)
 
 
 def _structured_data(n: int = 256, dim: int = 20, seed: int = 0) -> torch.Tensor:
@@ -63,3 +70,20 @@ def test_percentile_threshold_flags_expected_fraction() -> None:
     threshold = fit_threshold(train_errors, percentile=98)
     flagged = predict(train_errors, threshold)
     assert flagged.sum().item() == 2  # only 98 and 99 are above the 98th percentile
+
+
+def test_normalized_errors_weight_features_equally() -> None:
+    # A "model" that always outputs zeros: error = x**2 per feature.
+    model = torch.nn.Sequential(torch.nn.Linear(2, 2))
+    with torch.no_grad():
+        model[0].weight.zero_()
+        model[0].bias.zero_()
+    x_train = torch.tensor([[1.0, 0.1], [1.0, 0.1]])  # feature 0 errs 100x more than feature 1
+    scale = feature_error_scale(model, x_train)
+    assert torch.allclose(scale, torch.tensor([1.0, 0.01]))
+    # A row that is "as wrong as usual" on both features scores 1.
+    assert torch.allclose(normalized_reconstruction_errors(model, x_train, scale), torch.ones(2))
+    # Doubling the small feature matters as much as doubling the large one.
+    a = normalized_reconstruction_errors(model, torch.tensor([[2.0, 0.1]]), scale)
+    b = normalized_reconstruction_errors(model, torch.tensor([[1.0, 0.2]]), scale)
+    assert torch.allclose(a, b)
