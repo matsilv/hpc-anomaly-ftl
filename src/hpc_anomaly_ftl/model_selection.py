@@ -11,6 +11,9 @@ have anomalies in their validation window. The test rows are never loaded into a
 
 Usage (all 15 nodes, seed 0, about 30-40 minutes):
     python -m hpc_anomaly_ftl.model_selection
+
+Other racks (all nodes found in the folder; results file named after the rack):
+    python -m hpc_anomaly_ftl.model_selection --rack-dir data/raw/rack1
 """
 
 import argparse
@@ -24,7 +27,7 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 
 from hpc_anomaly_ftl import task
 from hpc_anomaly_ftl.data.partition import usable_nodes
-from hpc_anomaly_ftl.data.preprocess import NodeData, load_node
+from hpc_anomaly_ftl.data.preprocess import NodeData, load_node, node_files, node_number
 from hpc_anomaly_ftl.model import DenseAutoencoder
 
 EXPERIMENT_NAME = "model-selection"
@@ -86,13 +89,39 @@ def validation_scores(node_data: NodeData, seed: int) -> dict[str, np.ndarray]:
     return result
 
 
+def default_nodes(rack_dir: Path) -> list[int]:
+    """Rack 0: the usable nodes (node 3 excluded). Other racks: every node file found."""
+    if rack_dir.name == "rack0":
+        return usable_nodes()
+    nodes = []
+    for path in node_files(rack_dir):
+        nodes.append(node_number(path))
+    return nodes
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Choose the detector on the validation set.")
-    parser.add_argument("--nodes", type=int, nargs="+", default=usable_nodes())
+    parser.add_argument(
+        "--nodes",
+        type=int,
+        nargs="+",
+        default=None,
+        help="default: rack 0's usable nodes for rack0, otherwise every node file in --rack-dir",
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--rack-dir", type=Path, default=Path("data/raw/rack0"))
-    parser.add_argument("--out", type=Path, default=Path("results/model_selection_val.csv"))
+    parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
+
+    rack = args.rack_dir.name  # e.g. "rack0"
+    if args.nodes is None:
+        args.nodes = default_nodes(args.rack_dir)
+    if args.out is None:
+        if rack == "rack0":
+            args.out = Path("results/model_selection_val.csv")
+        else:
+            args.out = Path(f"results/model_selection_val_{rack}.csv")
+    print(f"{rack}: nodes {args.nodes}")
 
     mlflow.set_experiment(EXPERIMENT_NAME)
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -110,6 +139,7 @@ def main() -> None:
         scores = validation_scores(node_data, args.seed)
         for variant, values in scores.items():
             row = {
+                "rack": rack,
                 "node": node,
                 "variant": variant,
                 "seed": args.seed,
@@ -119,8 +149,8 @@ def main() -> None:
                 "val_anomaly_share": float(node_data.y_val.mean()),
             }
             rows.append(row)
-            with mlflow.start_run(run_name=f"{variant}-node{node}-seed{args.seed}"):
-                mlflow.set_tags({"node": node, "variant": variant})
+            with mlflow.start_run(run_name=f"{variant}-{rack}-node{node}-seed{args.seed}"):
+                mlflow.set_tags({"rack": rack, "node": node, "variant": variant})
                 mlflow.log_params({"node": node, "variant": variant, "seed": args.seed})
                 mlflow.log_metrics(
                     {"val_roc_auc": row["val_roc_auc"], "val_pr_auc": row["val_pr_auc"]}

@@ -260,6 +260,32 @@
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "justMyCode": true
+    },
+    {
+      "name": "Model selection on validation, rack 1 (17 nodes, ~40 min)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.model_selection",
+      "args": [
+        "--rack-dir",
+        "data/raw/rack1"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Model selection on validation, rack 2 (17 nodes, ~40 min)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.model_selection",
+      "args": [
+        "--rack-dir",
+        "data/raw/rack2"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
     }
   ]
 }
