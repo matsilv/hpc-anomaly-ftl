@@ -1,7 +1,9 @@
 """Diagnostics for the local baseline (to understand the data, not results for the README).
 
 1. Model-free scores (all nodes, seconds): how well can anomalies be separated *without*
-   any learned model? Two scores, computed on the min-max scaled features:
+   any learned model? Thresholded like the autoencoder (98th percentile of the scores on
+   the normal training rows), so F1 is directly comparable. Two scores, computed on the
+   min-max scaled features:
    - "mean_distance": squared distance of each test row from the mean of the normal
      training rows. It is the reconstruction error of a trivial "autoencoder" that always
      outputs the training mean.
@@ -24,7 +26,6 @@ import mlflow
 import numpy as np
 import pandas as pd
 import torch
-from sklearn.metrics import roc_auc_score
 from torch import nn
 
 from hpc_anomaly_ftl import task
@@ -36,32 +37,52 @@ from hpc_anomaly_ftl.model import DenseAutoencoder
 EXPERIMENT_NAME = "diagnostics"
 
 
-def model_free_scores(node_data: NodeData) -> dict[str, np.ndarray]:
-    """Anomaly scores for the test rows that use only statistics of the normal training rows."""
-    mean = node_data.x_train.mean(axis=0)
-    std = node_data.x_train.std(axis=0)
-    std = np.where(std > 0, std, 1.0)  # constant features: avoid division by zero
-
-    diff = node_data.x_test - mean
+def distance_scores(x: np.ndarray, mean: np.ndarray, std: np.ndarray) -> dict[str, np.ndarray]:
+    """Model-free anomaly scores of the rows in `x`, given the normal training statistics."""
+    diff = x - mean
     return {
         "mean_distance": (diff**2).mean(axis=1),
         "z_distance": ((diff / std) ** 2).mean(axis=1),
     }
 
 
-def run_distances(nodes: list[int], rack_dir: Path) -> pd.DataFrame:
+def model_free_metrics(node_data: NodeData, percentile: float) -> dict[str, float]:
+    """Detection metrics of the model-free scores, thresholded like the autoencoder.
+
+    Threshold = `percentile` of the scores on the normal training rows; a test row is
+    flagged as anomalous if its score is above the threshold.
+    """
+    # Statistics of the normal training rows (the "typical normal row" and its spread).
+    mean = node_data.x_train.mean(axis=0)
+    std = node_data.x_train.std(axis=0)
+    std = np.where(std > 0, std, 1.0)  # constant features: avoid division by zero
+
+    train_scores = distance_scores(node_data.x_train, mean, std)
+    test_scores = distance_scores(node_data.x_test, mean, std)
+
+    result = {}
+    for name in train_scores:
+        threshold = float(np.percentile(train_scores[name], percentile))
+        m = detection_metrics(node_data.y_test, test_scores[name], threshold)
+        for metric in ["roc_auc", "f1", "precision", "recall", "false_alarm_rate"]:
+            result[f"{name}_{metric}"] = m[metric]
+    return result
+
+
+def run_distances(nodes: list[int], rack_dir: Path, percentile: float) -> pd.DataFrame:
     rows = []
     for node in nodes:
         node_data = load_node(rack_dir / f"{node}.parquet")
-        scores = model_free_scores(node_data)
         row = {"node": node, "test_anomalies": int(node_data.y_test.sum())}
-        for name, values in scores.items():
-            row[f"auc_{name}"] = roc_auc_score(node_data.y_test, values)
+        row.update(model_free_metrics(node_data, percentile))
         rows.append(row)
-        print(
-            f"node {node:2d}: AUC mean_distance {row['auc_mean_distance']:.3f}"
-            f"  z_distance {row['auc_z_distance']:.3f}"
-        )
+        for name in ["mean_distance", "z_distance"]:
+            print(
+                f"node {node:2d} {name:13s}: AUC {row[f'{name}_roc_auc']:.3f}"
+                f"  F1 {row[f'{name}_f1']:.3f}  precision {row[f'{name}_precision']:.3f}"
+                f"  recall {row[f'{name}_recall']:.3f}"
+                f"  false alarms {100 * row[f'{name}_false_alarm_rate']:.2f}%"
+            )
     return pd.DataFrame(rows).set_index("node")
 
 
@@ -130,8 +151,11 @@ def main() -> None:
 
     if args.which == "distances":
         nodes = args.nodes or usable_nodes()
-        table = run_distances(nodes, args.rack_dir)
-        print("\n" + table.round(3).to_string())
+        table = run_distances(nodes, args.rack_dir, task.DEFAULT_PERCENTILE)
+        out = Path("results/diagnostics_distances.csv")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        table.to_csv(out)
+        print(f"\nSaved: {out}")
     else:
         nodes = args.nodes or [9, 6]
         run_long_training(nodes, args.epochs, args.every, args.rack_dir, args.seed)
