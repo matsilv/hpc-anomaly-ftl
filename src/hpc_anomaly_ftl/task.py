@@ -5,6 +5,8 @@ score, and a row is flagged as anomalous when the score exceeds a threshold take
 percentile of the training errors.
 """
 
+import time
+
 import torch
 from torch import Tensor, nn
 from torch.utils.data import DataLoader, TensorDataset
@@ -40,12 +42,14 @@ def train_with_history(
     lr: float = DEFAULT_LR,
     optimizer_cls: type[torch.optim.Optimizer] = torch.optim.RMSprop,
     seed: int | None = None,
+    verbose: bool = False,
 ) -> list[float]:
     """Train `model` to reconstruct `x` with MSE loss. Returns the mean loss of each epoch.
 
     Only parameters with `requires_grad=True` are optimised, so frozen layers stay fixed.
     `seed` makes the minibatch shuffling reproducible. One optimiser is used for all
     epochs, so its internal state (RMSprop's running averages) carries over between them.
+    `verbose=True` prints the loss and duration of every epoch.
     """
     if seed is not None:
         generator = torch.Generator().manual_seed(seed)
@@ -62,7 +66,8 @@ def train_with_history(
     # The counterpart `model.eval()` is called in `reconstruction_errors`.
     model.train()
     history = []
-    for _ in range(epochs):
+    for epoch in range(1, epochs + 1):
+        epoch_start = time.perf_counter()
         total, n = 0.0, 0
         for (batch,) in loader:
             optimizer.zero_grad()
@@ -72,6 +77,9 @@ def train_with_history(
             total += loss.item() * len(batch)
             n += len(batch)
         history.append(total / n)
+        if verbose:
+            seconds = time.perf_counter() - epoch_start
+            print(f"    epoch {epoch:2d}/{epochs}  loss {history[-1]:.6f}  ({seconds:.1f}s)")
     return history
 
 

@@ -36,6 +36,7 @@ def train_and_evaluate(
     batch_size: int,
     lr: float,
     percentile: float,
+    verbose: bool = True,
 ) -> tuple[dict[str, float], list[float]]:
     """Train a fresh autoencoder on the node's normal training rows; evaluate on its test rows.
 
@@ -48,7 +49,7 @@ def train_and_evaluate(
 
     start = time.perf_counter()
     losses = task.train_with_history(
-        model, x_train, epochs=epochs, batch_size=batch_size, lr=lr, seed=seed
+        model, x_train, epochs=epochs, batch_size=batch_size, lr=lr, seed=seed, verbose=verbose
     )
     train_seconds = time.perf_counter() - start
 
@@ -71,6 +72,28 @@ def node_role(node: int) -> str:
     return "unused"
 
 
+def print_node_header(node: int, node_data: NodeData) -> None:
+    n_test = len(node_data.y_test)
+    n_anomalies = int(node_data.y_test.sum())
+    print(
+        f"\n=== node {node} ({node_role(node)}) | train: {len(node_data.x_train)} normal rows"
+        f" | test: {n_test} rows, {n_anomalies} anomalies ({100 * n_anomalies / n_test:.2f}%) ==="
+    )
+
+
+def print_run_result(metrics: dict[str, float], run_seconds: float, eta_minutes: float) -> None:
+    print(
+        f"    threshold {metrics['threshold']:.6f} | precision {metrics['precision']:.3f}"
+        f"  recall {metrics['recall']:.3f}  F1 {metrics['f1']:.3f}"
+        f" | false alarms {100 * metrics['false_alarm_rate']:.2f}%"
+        f" | AUC {metrics['roc_auc']:.3f}"
+    )
+    print(
+        f"    TP {metrics['tp']:.0f}  FP {metrics['fp']:.0f}  FN {metrics['fn']:.0f}"
+        f"  TN {metrics['tn']:.0f} | run {run_seconds:.0f}s | about {eta_minutes:.0f} min left"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Local autoencoder baseline per node.")
     parser.add_argument("--nodes", type=int, nargs="+", default=usable_nodes())
@@ -86,10 +109,16 @@ def main() -> None:
     mlflow.set_experiment(EXPERIMENT_NAME)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     rows = []
+    total_runs = len(args.nodes) * len(args.seeds)
+    done_runs = 0
+    start_all = time.perf_counter()
 
     for node in args.nodes:
         node_data = load_node(args.rack_dir / f"{node}.parquet")
+        print_node_header(node, node_data)
         for seed in args.seeds:
+            print(f"  [{done_runs + 1}/{total_runs}] node {node} seed {seed}")
+            run_start = time.perf_counter()
             with mlflow.start_run(run_name=f"node{node}-seed{seed}"):
                 mlflow.set_tags({"node": node, "role": node_role(node), "method": "local"})
                 mlflow.log_params(
@@ -118,10 +147,11 @@ def main() -> None:
             row.update(metrics)
             rows.append(row)
             pd.DataFrame(rows).to_csv(args.out, index=False)  # rewritten after every run
-            print(
-                f"node {node:2d} seed {seed}: F1 {metrics['f1']:.3f}  AUC {metrics['roc_auc']:.3f}"
-                f"  ({metrics['train_seconds']:.0f}s)"
-            )
+
+            done_runs += 1
+            seconds_per_run = (time.perf_counter() - start_all) / done_runs
+            eta_minutes = seconds_per_run * (total_runs - done_runs) / 60
+            print_run_result(metrics, time.perf_counter() - run_start, eta_minutes)
 
     print(f"\nResults: {args.out}   |   MLflow: run `mlflow ui` in the project folder")
 
