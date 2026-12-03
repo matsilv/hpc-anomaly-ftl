@@ -37,16 +37,19 @@ def train_autoencoder(node_data: NodeData, latent: int, seed: int) -> DenseAutoe
     return model
 
 
-def z_distance(node_data: NodeData) -> np.ndarray:
-    """Model-free score of the validation rows (see diagnostics.py)."""
+def z_distance(node_data: NodeData, x: np.ndarray) -> np.ndarray:
+    """Model-free score of the rows in `x` (see diagnostics.py)."""
     mean = node_data.x_train.mean(axis=0)
     std = node_data.x_train.std(axis=0)
     std = np.where(std > 0, std, 1.0)
-    return (((node_data.x_val - mean) / std) ** 2).mean(axis=1)
+    return (((x - mean) / std) ** 2).mean(axis=1)
 
 
-def validation_scores(node_data: NodeData, seed: int) -> dict[str, np.ndarray]:
-    """Anomaly scores of the validation rows for every variant."""
+def variant_scores(node_data: NodeData, seed: int) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """For every variant: (scores of the normal training rows, scores of the validation rows).
+
+    The training scores are needed to place the threshold (98th percentile).
+    """
     x_train = torch.from_numpy(node_data.x_train)
     x_val = torch.from_numpy(node_data.x_val)
 
@@ -56,11 +59,31 @@ def validation_scores(node_data: NodeData, seed: int) -> dict[str, np.ndarray]:
     scale_8 = task.feature_error_scale(model_8, x_train)
 
     return {
-        "AE-0": task.reconstruction_errors(model_20, x_val).numpy(),
-        "AE-1": task.normalized_reconstruction_errors(model_20, x_val, scale_20).numpy(),
-        "AE-2": task.normalized_reconstruction_errors(model_8, x_val, scale_8).numpy(),
-        "z-distance": z_distance(node_data),
+        "AE-0": (
+            task.reconstruction_errors(model_20, x_train).numpy(),
+            task.reconstruction_errors(model_20, x_val).numpy(),
+        ),
+        "AE-1": (
+            task.normalized_reconstruction_errors(model_20, x_train, scale_20).numpy(),
+            task.normalized_reconstruction_errors(model_20, x_val, scale_20).numpy(),
+        ),
+        "AE-2": (
+            task.normalized_reconstruction_errors(model_8, x_train, scale_8).numpy(),
+            task.normalized_reconstruction_errors(model_8, x_val, scale_8).numpy(),
+        ),
+        "z-distance": (
+            z_distance(node_data, node_data.x_train),
+            z_distance(node_data, node_data.x_val),
+        ),
     }
+
+
+def validation_scores(node_data: NodeData, seed: int) -> dict[str, np.ndarray]:
+    """Anomaly scores of the validation rows for every variant."""
+    result = {}
+    for variant, (_, val_scores) in variant_scores(node_data, seed).items():
+        result[variant] = val_scores
+    return result
 
 
 def main() -> None:

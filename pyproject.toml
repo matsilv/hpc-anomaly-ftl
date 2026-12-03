@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 # Runtime dependencies (torch, flwr, pandas, ...) are added in the phase that needs them.
 dependencies = [
     "flwr[simulation]>=1.44,<1.45",
+    "matplotlib>=3.9",
     "mlflow>=3",
     "numpy>=2",
     "pandas>=2",

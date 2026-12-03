@@ -247,6 +247,19 @@
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "justMyCode": true
+    },
+    {
+      "name": "Plot ROC/PR curves on validation (node 9)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.plot_curves",
+      "args": [
+        "--node",
+        "9"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
     }
   ]
 }
