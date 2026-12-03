@@ -6,6 +6,7 @@ percentile of the training errors.
 """
 
 import time
+from collections.abc import Callable
 
 import torch
 from torch import Tensor, nn
@@ -43,6 +44,7 @@ def train_with_history(
     optimizer_cls: type[torch.optim.Optimizer] = torch.optim.RMSprop,
     seed: int | None = None,
     verbose: bool = False,
+    epoch_callback: Callable[[int, nn.Module], None] | None = None,
 ) -> list[float]:
     """Train `model` to reconstruct `x` with MSE loss. Returns the mean loss of each epoch.
 
@@ -50,6 +52,8 @@ def train_with_history(
     `seed` makes the minibatch shuffling reproducible. One optimiser is used for all
     epochs, so its internal state (RMSprop's running averages) carries over between them.
     `verbose=True` prints the loss and duration of every epoch.
+    `epoch_callback(epoch, model)`, if given, is called after every epoch (e.g. to
+    evaluate the model during training); it must not change the model's weights.
     """
     if seed is not None:
         generator = torch.Generator().manual_seed(seed)
@@ -80,6 +84,9 @@ def train_with_history(
         if verbose:
             seconds = time.perf_counter() - epoch_start
             print(f"    epoch {epoch:2d}/{epochs}  loss {history[-1]:.6f}  ({seconds:.1f}s)")
+        if epoch_callback is not None:
+            epoch_callback(epoch, model)
+            model.train()  # the callback may have switched to eval mode
     return history
 
 
