@@ -26,17 +26,38 @@ def train(
 ) -> float:
     """Train `model` to reconstruct `x` with MSE loss. Returns the mean loss of the last epoch.
 
-    Only parameters with `requires_grad=True` are optimised, so frozen layers stay fixed.
-    `seed` makes the minibatch shuffling reproducible.
+    See `train_with_history` for the details and for the loss of every epoch.
     """
-    generator = torch.Generator().manual_seed(seed) if seed is not None else None
+    history = train_with_history(model, x, epochs, batch_size, lr, optimizer_cls, seed)
+    return history[-1]
+
+
+def train_with_history(
+    model: nn.Module,
+    x: Tensor,
+    epochs: int = DEFAULT_EPOCHS,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    lr: float = DEFAULT_LR,
+    optimizer_cls: type[torch.optim.Optimizer] = torch.optim.RMSprop,
+    seed: int | None = None,
+) -> list[float]:
+    """Train `model` to reconstruct `x` with MSE loss. Returns the mean loss of each epoch.
+
+    Only parameters with `requires_grad=True` are optimised, so frozen layers stay fixed.
+    `seed` makes the minibatch shuffling reproducible. One optimiser is used for all
+    epochs, so its internal state (RMSprop's running averages) carries over between them.
+    """
+    if seed is not None:
+        generator = torch.Generator().manual_seed(seed)
+    else:
+        generator = None
     loader = DataLoader(TensorDataset(x), batch_size=batch_size, shuffle=True, generator=generator)
     trainable = [p for p in model.parameters() if p.requires_grad]
     optimizer = optimizer_cls(trainable, lr=lr)
     loss_fn = nn.MSELoss()
 
     model.train()
-    epoch_loss = float("nan")
+    history = []
     for _ in range(epochs):
         total, n = 0.0, 0
         for (batch,) in loader:
@@ -46,8 +67,8 @@ def train(
             optimizer.step()
             total += loss.item() * len(batch)
             n += len(batch)
-        epoch_loss = total / n
-    return epoch_loss
+        history.append(total / n)
+    return history
 
 
 @torch.no_grad()

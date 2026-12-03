@@ -160,6 +160,53 @@
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "justMyCode": false
+    },
+    {
+      "name": "Baseline: quick check (node 9, 1 epoch)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.baselines",
+      "args": [
+        "--nodes",
+        "9",
+        "--seeds",
+        "0",
+        "--epochs",
+        "1",
+        "--out",
+        "results/local_baseline_check.csv"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Baseline: full run (15 nodes x 3 seeds, ~45 min)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.baselines",
+      "args": [
+        "--seeds",
+        "0",
+        "1",
+        "2"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Pytest: test_metrics.py",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": [
+        "-q",
+        "tests/test_metrics.py"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false
     }
   ]
 }

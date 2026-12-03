@@ -10,9 +10,11 @@ requires-python = ">=3.11"
 # Runtime dependencies (torch, flwr, pandas, ...) are added in the phase that needs them.
 dependencies = [
     "flwr[simulation]>=1.44,<1.45",
+    "mlflow>=3",
     "numpy>=2",
     "pandas>=2",
     "pyarrow>=17",
+    "scikit-learn>=1.5",
     "torch>=2.15,<2.16",
 ]
 
