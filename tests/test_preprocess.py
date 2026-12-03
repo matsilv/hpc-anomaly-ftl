@@ -41,15 +41,15 @@ def test_load_node_split_scaling_and_labels(tmp_path: Path) -> None:
     path = tmp_path / "5.parquet"
     df.to_parquet(path)
 
-    d = load_node(path, train_fraction=0.8)
-    assert d.node_id == 5
-    assert d.train_anomalies_excluded == 10
-    assert len(d.x_train) == 70  # normal training rows only
-    assert len(d.x_test) == 20 and d.y_test.sum() == 5  # temporal: last 20 rows
-    assert d.x_train.min() >= 0 and d.x_train.max() <= 1  # fitted on these rows
-    amb = d.feature_names.index("ambient_avg")
-    assert d.x_test[:, amb].max() > 1  # not clipped: out-of-range stays visible
-    assert d.x_train.dtype == np.float32
+    node_data = load_node(path, train_fraction=0.8)
+    assert node_data.node_id == 5
+    assert node_data.train_anomalies_excluded == 10
+    assert len(node_data.x_train) == 70  # normal training rows only
+    assert len(node_data.x_test) == 20 and node_data.y_test.sum() == 5  # temporal: last 20 rows
+    assert node_data.x_train.min() >= 0 and node_data.x_train.max() <= 1  # fitted on these rows
+    ambient_col = node_data.feature_names.index("ambient_avg")
+    assert node_data.x_test[:, ambient_col].max() > 1  # not clipped: out-of-range stays visible
+    assert node_data.x_train.dtype == np.float32
 
 
 def test_long_critical_episodes_are_excluded(tmp_path: Path) -> None:
@@ -57,7 +57,7 @@ def test_long_critical_episodes_are_excluded(tmp_path: Path) -> None:
     labels = [0] * 100 + [2] * 4 + [0] * 100 + [2] * 192 + [0] * 104
     path = tmp_path / "7.parquet"
     _node_frame([0, 1], labels).to_parquet(path)
-    d = load_node(path, train_fraction=0.6, max_episode_hours=24)
-    assert d.outage_rows_excluded == 192
-    total_anomalies = d.train_anomalies_excluded + int(d.y_test.sum())
+    node_data = load_node(path, train_fraction=0.6, max_episode_hours=24)
+    assert node_data.outage_rows_excluded == 192
+    total_anomalies = node_data.train_anomalies_excluded + int(node_data.y_test.sum())
     assert total_anomalies == 4

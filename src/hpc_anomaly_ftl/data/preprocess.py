@@ -210,18 +210,18 @@ def node_number(path: Path) -> int:
 def summarise(rack_dir: Path) -> pd.DataFrame:
     rows = []
     for path in node_files(rack_dir):
-        d = load_node(path)
+        node_data = load_node(path)
         rows.append(
             {
-                "node": d.node_id,
-                "features": len(d.feature_names),
-                "train_normal": len(d.x_train),
-                "train_anom_excluded": d.train_anomalies_excluded,
-                "test_rows": len(d.x_test),
-                "test_anom": int(d.y_test.sum()),
-                "test_anom_%": round(100 * d.y_test.mean(), 2),
-                "anom_lost_to_missing": d.anomalies_lost_to_missing,
-                "outage_rows_excluded": d.outage_rows_excluded,
+                "node": node_data.node_id,
+                "features": len(node_data.feature_names),
+                "train_normal": len(node_data.x_train),
+                "train_anom_excluded": node_data.train_anomalies_excluded,
+                "test_rows": len(node_data.x_test),
+                "test_anom": int(node_data.y_test.sum()),
+                "test_anom_%": round(100 * node_data.y_test.mean(), 2),
+                "anom_lost_to_missing": node_data.anomalies_lost_to_missing,
+                "outage_rows_excluded": node_data.outage_rows_excluded,
             }
         )
     return pd.DataFrame(rows).set_index("node")
