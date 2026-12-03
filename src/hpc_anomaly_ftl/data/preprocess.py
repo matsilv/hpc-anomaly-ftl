@@ -84,11 +84,34 @@ def long_episode_mask(df: pd.DataFrame, max_rows: int) -> pd.Series:
     """True for rows inside a run of consecutive CRITICAL rows longer than `max_rows`.
 
     `df` must be sorted by time. Any non-CRITICAL row (OK, other states, missing) ends a run.
+
+    Example with max_rows = 2 (C = CRITICAL, . = anything else):
+
+        label           .  C  C  .  C  C  C  .
+        is_critical     F  T  T  F  T  T  T  F
+        starts_new_run  T  T  F  T  T  F  F  T   (value differs from the previous row)
+        run_id          1  2  2  3  4  4  4  5   (running count of run starts)
+        run_length      1  2  2  1  3  3  3  1   (size of the run each row belongs to)
+        result          F  F  F  F  T  T  T  F   (critical AND run_length > 2)
+
+    All steps are vectorised pandas operations (no Python loop over rows).
     """
-    crit = (df[LABEL_COL] == ANOMALY).fillna(False).astype(bool)
-    run_id = (crit != crit.shift()).cumsum()
-    run_len = crit.groupby(run_id).transform("size")
-    return crit & (run_len > max_rows)
+    # 1. Which rows are CRITICAL? Missing labels count as "not critical".
+    is_critical = (df[LABEL_COL] == ANOMALY).fillna(False).astype(bool)
+
+    # 2. A new run starts wherever the value changes from the previous row
+    #    (the first row always starts a run, because shift() gives NaN there).
+    starts_new_run = is_critical != is_critical.shift()
+
+    # 3. Number the runs: the cumulative count of run starts is the same for every row
+    #    of a run and increases by 1 at each new run.
+    run_id = starts_new_run.cumsum()
+
+    # 4. Length of the run each row belongs to (in rows; one row = 15 minutes).
+    run_length = is_critical.groupby(run_id).transform("size")
+
+    # 5. Keep only rows that are CRITICAL and belong to a run longer than the limit.
+    return is_critical & (run_length > max_rows)
 
 
 def clean(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
