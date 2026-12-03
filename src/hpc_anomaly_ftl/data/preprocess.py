@@ -118,12 +118,34 @@ def clean(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     """Keep OK/CRITICAL rows with all features present, sorted by time.
 
     Returns the cleaned frame and the number of CRITICAL rows lost to missing features.
+
+    Example (label, then whether any feature is missing):
+
+        label                0    2    3    NA   0    2
+        feature missing?     no   no   no   no   no   yes
+        has_valid_label      T    T    F    F    T    T     (label is 0 or 2)
+        -- keep rows with a valid label: 0, 2, 0, 2
+        has_missing_feature  F    F              F    T
+        lost_critical        F    F              F    T     (CRITICAL and missing)
+        -- keep rows without missing features: 0, 2, 0;  lost = 1
     """
-    df = df[df[LABEL_COL].isin([NORMAL, ANOMALY])]
-    features = df.columns.drop([TIME_COL, LABEL_COL])
-    missing = df[features].isna().any(axis=1)
-    lost = int((missing & (df[LABEL_COL] == ANOMALY)).sum())
-    return df[~missing].sort_values(TIME_COL).reset_index(drop=True), lost
+    # 1. Keep only rows labelled OK (0) or CRITICAL (2). Other Nagios states
+    #    (e.g. 3 = UNKNOWN) and missing labels are dropped (isin is False for them).
+    has_valid_label = df[LABEL_COL].isin([NORMAL, ANOMALY])
+    labelled = df[has_valid_label]
+
+    # 2. Find rows where at least one feature (any column except time and label) is missing.
+    feature_cols = labelled.columns.drop([TIME_COL, LABEL_COL])
+    has_missing_feature = labelled[feature_cols].isna().any(axis=1)
+
+    # 3. Count the anomalies we are about to lose, so the loss can be reported.
+    is_critical = labelled[LABEL_COL] == ANOMALY
+    lost_critical = int((has_missing_feature & is_critical).sum())
+
+    # 4. Drop rows with missing features, sort by time, renumber rows 0, 1, 2, ...
+    complete = labelled[~has_missing_feature]
+    cleaned = complete.sort_values(TIME_COL).reset_index(drop=True)
+    return cleaned, lost_critical
 
 
 def temporal_split(df: pd.DataFrame, train_fraction: float = DEFAULT_TRAIN_FRACTION):
