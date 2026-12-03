@@ -56,6 +56,10 @@ def train_with_history(
     optimizer = optimizer_cls(trainable, lr=lr)
     loss_fn = nn.MSELoss()
 
+    # Switch to training mode (sets `model.training = True`; it does NOT train anything).
+    # Only layers like Dropout/BatchNorm behave differently in this mode; ours (Linear,
+    # ReLU, Sigmoid) don't, but it keeps the code correct if such layers are added.
+    # The counterpart `model.eval()` is called in `reconstruction_errors`.
     model.train()
     history = []
     for _ in range(epochs):
