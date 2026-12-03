@@ -207,6 +207,37 @@
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "justMyCode": false
+    },
+    {
+      "name": "Baseline: paper-like setup (15 nodes x 3 seeds, ~1 h)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.baselines",
+      "args": [
+        "--setup",
+        "paper-like",
+        "--seeds",
+        "0",
+        "1",
+        "2",
+        "--out",
+        "results/local_baseline_paperlike.csv"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Diagnostics: model-free distances",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.diagnostics",
+      "args": [
+        "distances"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
     }
   ]
 }

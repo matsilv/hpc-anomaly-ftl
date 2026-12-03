@@ -61,3 +61,15 @@ def test_long_critical_episodes_are_excluded(tmp_path: Path) -> None:
     assert node_data.outage_rows_excluded == 192
     total_anomalies = node_data.train_anomalies_excluded + int(node_data.y_test.sum())
     assert total_anomalies == 4
+
+
+def test_paper_like_random_split_keeps_outages(tmp_path: Path) -> None:
+    labels = [0] * 100 + [2] * 192 + [0] * 108  # one 2-day CRITICAL episode
+    path = tmp_path / "8.parquet"
+    _node_frame([0, 1], labels).to_parquet(path)
+    node_data = load_node(path, train_fraction=0.8, max_episode_hours=None, split="random")
+    assert node_data.outage_rows_excluded == 0
+    assert len(node_data.x_test) == 80
+    total_anomalies = node_data.train_anomalies_excluded + int(node_data.y_test.sum())
+    assert total_anomalies == 192
+    assert 0 < node_data.y_test.sum() < 80  # random split: anomalies on both sides

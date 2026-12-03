@@ -34,3 +34,12 @@ def test_no_anomalies_gives_nan_auc() -> None:
     m = detection_metrics(np.zeros(5, dtype=int), np.arange(5.0), threshold=2.0)
     assert math.isnan(m["roc_auc"])
     assert m["f1"] == 0.0
+
+
+def test_pr_auc_of_perfect_and_random_scores() -> None:
+    y_true = np.array([0] * 98 + [1] * 2)
+    perfect = detection_metrics(y_true, y_true.astype(float), threshold=0.5)
+    assert perfect["pr_auc"] == 1.0
+    assert perfect["anomaly_share"] == 0.02
+    constant = detection_metrics(y_true, np.zeros(100), threshold=0.5)
+    assert math.isclose(constant["pr_auc"], 0.02)  # no ranking ability = base rate

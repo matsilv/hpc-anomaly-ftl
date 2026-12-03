@@ -154,6 +154,19 @@ def temporal_split(df: pd.DataFrame, train_fraction: float = DEFAULT_TRAIN_FRACT
     return df.iloc[:cut], df.iloc[cut:]
 
 
+def random_split(df: pd.DataFrame, train_fraction: float, seed: int = 0):
+    """Random rows for training, the rest for test (as in the authors' code).
+
+    Only for the "paper-like" comparison: neighbouring 15-minute rows are near-duplicates,
+    so a random split leaks information from training into test and hides drift.
+    """
+    shuffled = np.random.default_rng(seed).permutation(len(df))
+    cut = int(len(df) * train_fraction)
+    train_rows = np.sort(shuffled[:cut])
+    test_rows = np.sort(shuffled[cut:])
+    return df.iloc[train_rows], df.iloc[test_rows]
+
+
 def fit_minmax(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Per-feature minimum and range; constant features get range 1 to avoid division by 0."""
     lo = x.min(axis=0)
@@ -172,13 +185,29 @@ def apply_minmax(
 def load_node(
     path: Path,
     train_fraction: float = DEFAULT_TRAIN_FRACTION,
-    max_episode_hours: float = DEFAULT_MAX_EPISODE_HOURS,
+    max_episode_hours: float | None = DEFAULT_MAX_EPISODE_HOURS,
+    split: str = "temporal",
+    split_seed: int = 0,
 ) -> NodeData:
+    """Load, clean, split and scale one node.
+
+    Our setup (default): temporal split, CRITICAL episodes > 24 h excluded.
+    "Paper-like" comparison: `split="random"`, `train_fraction=0.8`,
+    `max_episode_hours=None` (keep all CRITICAL episodes).
+    """
     raw = align_core_columns(pd.read_parquet(path))
     raw = raw.sort_values(TIME_COL).reset_index(drop=True)
-    outage = long_episode_mask(raw, max_rows=int(max_episode_hours * ROWS_PER_HOUR))
+    if max_episode_hours is None:
+        outage = pd.Series(False, index=raw.index)  # keep every CRITICAL episode
+    else:
+        outage = long_episode_mask(raw, max_rows=int(max_episode_hours * ROWS_PER_HOUR))
     df, lost = clean(raw[~outage])
-    train, test = temporal_split(df, train_fraction)
+    if split == "temporal":
+        train, test = temporal_split(df, train_fraction)
+    elif split == "random":
+        train, test = random_split(df, train_fraction, split_seed)
+    else:
+        raise ValueError(f"split must be 'temporal' or 'random', got {split!r}")
     features = sorted(df.columns.drop([TIME_COL, LABEL_COL]))  # same order on every node
 
     normal_train = train[train[LABEL_COL] == NORMAL]

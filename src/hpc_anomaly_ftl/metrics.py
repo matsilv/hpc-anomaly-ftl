@@ -2,11 +2,20 @@
 
 - precision, recall, F1 and TNR depend on the threshold;
 - ROC-AUC does not: it measures how well the scores rank anomalies above normal rows,
-  over all thresholds, and it does not depend on the share of anomalies (base rate).
+  over all thresholds, and it does not depend on the share of anomalies (base rate);
+- PR-AUC (average precision) is also threshold-free but depends on the base rate: a
+  random score gets PR-AUC = share of anomalies. Standard for imbalanced data.
 """
 
 import numpy as np
-from sklearn.metrics import confusion_matrix, f1_score, precision_score, recall_score, roc_auc_score
+from sklearn.metrics import (
+    average_precision_score,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
 
 
 def detection_metrics(y_true: np.ndarray, scores: np.ndarray, threshold: float) -> dict[str, float]:
@@ -28,11 +37,14 @@ def detection_metrics(y_true: np.ndarray, scores: np.ndarray, threshold: float) 
         "fn": fn,
         "tn": tn,
     }
-    # ROC-AUC needs both classes in y_true.
+    # ROC-AUC and PR-AUC need both classes in y_true.
     if 0 < y_true.sum() < len(y_true):
         metrics["roc_auc"] = roc_auc_score(y_true, scores)
+        metrics["pr_auc"] = average_precision_score(y_true, scores)
     else:
         metrics["roc_auc"] = float("nan")
+        metrics["pr_auc"] = float("nan")
+    metrics["anomaly_share"] = float(y_true.mean())  # PR-AUC of a random score
 
     result = {}
     for name, value in metrics.items():

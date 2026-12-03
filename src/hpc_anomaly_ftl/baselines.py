@@ -9,6 +9,10 @@ Usage (all 15 nodes, 3 seeds, about 45 minutes on a laptop CPU):
 Quick check (one node, one epoch):
     python -m hpc_anomaly_ftl.baselines --nodes 9 --seeds 0 --epochs 1
 
+Paper-like setup (only to explain the gap with the paper; random split, outages kept):
+    python -m hpc_anomaly_ftl.baselines --setup paper-like --nodes 2 9 13 17 19 \
+        --out results/local_baseline_paperlike.csv
+
 Results: `mlflow ui` (from the project folder) and results/local_baseline.csv.
 """
 
@@ -27,6 +31,12 @@ from hpc_anomaly_ftl.metrics import detection_metrics
 from hpc_anomaly_ftl.model import DenseAutoencoder
 
 EXPERIMENT_NAME = "local-baseline"
+
+# Data setups: ours (frozen) and the "paper-like" one used only for comparison.
+SETUPS = {
+    "ours": {"split": "temporal", "train_fraction": 0.6, "max_episode_hours": 24.0},
+    "paper-like": {"split": "random", "train_fraction": 0.8, "max_episode_hours": None},
+}
 
 
 def train_and_evaluate(
@@ -86,7 +96,8 @@ def print_run_result(metrics: dict[str, float], run_seconds: float, eta_minutes:
         f"    threshold {metrics['threshold']:.6f} | precision {metrics['precision']:.3f}"
         f"  recall {metrics['recall']:.3f}  F1 {metrics['f1']:.3f}"
         f" | false alarms {100 * metrics['false_alarm_rate']:.2f}%"
-        f" | AUC {metrics['roc_auc']:.3f}"
+        f" | ROC-AUC {metrics['roc_auc']:.3f}"
+        f" | PR-AUC {metrics['pr_auc']:.3f} (random: {metrics['anomaly_share']:.3f})"
     )
     print(
         f"    TP {metrics['tp']:.0f}  FP {metrics['fp']:.0f}  FN {metrics['fn']:.0f}"
@@ -104,9 +115,14 @@ def main() -> None:
     parser.add_argument("--percentile", type=float, default=task.DEFAULT_PERCENTILE)
     parser.add_argument("--rack-dir", type=Path, default=Path("data/raw/rack0"))
     parser.add_argument("--out", type=Path, default=Path("results/local_baseline.csv"))
+    parser.add_argument("--setup", choices=list(SETUPS), default="ours")
     args = parser.parse_args()
+    setup = SETUPS[args.setup]
 
-    mlflow.set_experiment(EXPERIMENT_NAME)
+    if args.setup == "ours":
+        mlflow.set_experiment(EXPERIMENT_NAME)
+    else:
+        mlflow.set_experiment(f"{EXPERIMENT_NAME}-{args.setup}")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     total_runs = len(args.nodes) * len(args.seeds)
@@ -114,13 +130,20 @@ def main() -> None:
     start_all = time.perf_counter()
 
     for node in args.nodes:
-        node_data = load_node(args.rack_dir / f"{node}.parquet")
+        node_data = load_node(
+            args.rack_dir / f"{node}.parquet",
+            train_fraction=setup["train_fraction"],
+            max_episode_hours=setup["max_episode_hours"],
+            split=setup["split"],
+        )
         print_node_header(node, node_data)
         for seed in args.seeds:
             print(f"  [{done_runs + 1}/{total_runs}] node {node} seed {seed}")
             run_start = time.perf_counter()
             with mlflow.start_run(run_name=f"node{node}-seed{seed}"):
-                mlflow.set_tags({"node": node, "role": node_role(node), "method": "local"})
+                mlflow.set_tags(
+                    {"node": node, "role": node_role(node), "method": "local", "setup": args.setup}
+                )
                 mlflow.log_params(
                     {
                         "node": node,
@@ -134,6 +157,9 @@ def main() -> None:
                         "train_rows": len(node_data.x_train),
                         "test_rows": len(node_data.x_test),
                         "test_anomalies": int(node_data.y_test.sum()),
+                        "split": setup["split"],
+                        "train_fraction": setup["train_fraction"],
+                        "max_episode_hours": str(setup["max_episode_hours"]),
                     }
                 )
                 metrics, losses = train_and_evaluate(
@@ -143,7 +169,7 @@ def main() -> None:
                     mlflow.log_metric("train_loss", loss, step=epoch)
                 mlflow.log_metrics(metrics)
 
-            row = {"node": node, "role": node_role(node), "seed": seed}
+            row = {"node": node, "role": node_role(node), "seed": seed, "setup": args.setup}
             row.update(metrics)
             rows.append(row)
             pd.DataFrame(rows).to_csv(args.out, index=False)  # rewritten after every run
