@@ -181,16 +181,11 @@
       "justMyCode": true
     },
     {
-      "name": "Baseline: full run (15 nodes x 3 seeds, ~45 min)",
+      "name": "Baseline: final local run, AE-2 x 3 seeds + z-distance (15 nodes, ~40 min)",
       "type": "debugpy",
       "request": "launch",
       "module": "hpc_anomaly_ftl.baselines",
-      "args": [
-        "--seeds",
-        "0",
-        "1",
-        "2"
-      ],
+      "args": [],
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "justMyCode": true
