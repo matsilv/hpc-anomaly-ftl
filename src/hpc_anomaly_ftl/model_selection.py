@@ -17,6 +17,7 @@ Other racks (all nodes found in the folder; results file named after the rack):
 """
 
 import argparse
+import time
 from pathlib import Path
 
 import mlflow
@@ -34,9 +35,13 @@ EXPERIMENT_NAME = "model-selection"
 
 
 def train_autoencoder(node_data: NodeData, latent: int, seed: int) -> DenseAutoencoder:
+    """Train one autoencoder on the node's normal training rows, printing every epoch."""
+    print(f"    training autoencoder, latent {latent} ({len(node_data.x_train)} normal rows)")
+    start = time.perf_counter()
     torch.manual_seed(seed)
     model = DenseAutoencoder(input_dim=node_data.x_train.shape[1], latent=latent)
-    task.train(model, torch.from_numpy(node_data.x_train), seed=seed)
+    task.train_with_history(model, torch.from_numpy(node_data.x_train), seed=seed, verbose=True)
+    print(f"    done in {time.perf_counter() - start:.0f}s")
     return model
 
 
@@ -126,12 +131,16 @@ def main() -> None:
     mlflow.set_experiment(EXPERIMENT_NAME)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     rows = []
+    start_all = time.perf_counter()
 
-    for node in args.nodes:
+    for position, node in enumerate(args.nodes, start=1):
         node_data = load_node(args.rack_dir / f"{node}.parquet")
         n_anomalies = int(node_data.y_val.sum())
         n_val = len(node_data.y_val)
-        print(f"\n=== node {node}: {n_val} validation rows, {n_anomalies} anomalies ===")
+        print(
+            f"\n=== [{position}/{len(args.nodes)}] {rack} node {node}: {n_val} validation rows,"
+            f" {n_anomalies} anomalies ==="
+        )
         if n_anomalies == 0:
             print("    no anomalies in validation: skipped (ROC-AUC undefined)")
             continue
@@ -160,6 +169,10 @@ def main() -> None:
                 f"  PR-AUC {row['val_pr_auc']:.3f} (random {row['val_anomaly_share']:.3f})"
             )
         pd.DataFrame(rows).to_csv(args.out, index=False)
+
+        elapsed = time.perf_counter() - start_all
+        remaining = elapsed / position * (len(args.nodes) - position)
+        print(f"    elapsed {elapsed / 60:.1f} min | about {remaining / 60:.0f} min left")
 
     table = pd.DataFrame(rows)
     summary = table.groupby("variant")[["val_roc_auc", "val_pr_auc"]].mean()
