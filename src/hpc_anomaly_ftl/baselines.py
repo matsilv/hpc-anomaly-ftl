@@ -1,7 +1,8 @@
 """Local baseline: one detector per node, trained only on that node's normal data.
 
-This is the "before" of every later comparison (federated model, transfer, D3).
-Detector variants (chosen on validation, see model_selection.py and PROGRESS.md):
+This is the "before" of every later comparison (federated model, transfer, selective
+unfreezing).
+Detector variants (chosen on validation rows, see model_selection.py):
 - AE-2 (default): autoencoder with latent 8, per-feature normalised reconstruction error;
 - z-distance (default, reference): model-free distance from the normal training mean;
 - AE-0, AE-1: the other autoencoder variants, for completeness.
@@ -81,7 +82,6 @@ def evaluate_autoencoder(
     torch.manual_seed(seed)  # same initial weights for a given seed
     model = DenseAutoencoder(input_dim=node_data.x_train.shape[1], latent=latent)
     x_train = torch.from_numpy(node_data.x_train)
-    x_test = torch.from_numpy(node_data.x_test)
 
     start = time.perf_counter()
     losses = task.train_with_history(
@@ -89,6 +89,21 @@ def evaluate_autoencoder(
     )
     train_seconds = time.perf_counter() - start
 
+    metrics = score_and_evaluate(model, node_data, scoring, percentile)
+    metrics["train_seconds"] = train_seconds
+    return metrics, losses
+
+
+def score_and_evaluate(
+    model: DenseAutoencoder, node_data: NodeData, scoring: str, percentile: float
+) -> dict[str, float]:
+    """Test metrics of a trained autoencoder on one node (local, federated or centralised).
+
+    Everything uses this node's own data: the per-feature error scale (normalised scoring)
+    and the threshold (`percentile` of the scores of its normal training rows).
+    """
+    x_train = torch.from_numpy(node_data.x_train)
+    x_test = torch.from_numpy(node_data.x_test)
     if scoring == "plain":
         train_scores = task.reconstruction_errors(model, x_train)
         test_scores = task.reconstruction_errors(model, x_test)
@@ -97,12 +112,10 @@ def evaluate_autoencoder(
         train_scores = task.normalized_reconstruction_errors(model, x_train, scale)
         test_scores = task.normalized_reconstruction_errors(model, x_test, scale)
 
-    # Threshold from the scores of the (normal) training rows.
     threshold = task.fit_threshold(train_scores, percentile)
     metrics = detection_metrics(node_data.y_test, test_scores.numpy(), threshold)
     metrics["threshold"] = threshold
-    metrics["train_seconds"] = train_seconds
-    return metrics, losses
+    return metrics
 
 
 def evaluate_z_distance(node_data: NodeData, percentile: float) -> dict[str, float]:

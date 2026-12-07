@@ -281,6 +281,32 @@
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "justMyCode": true
+    },
+    {
+      "name": "Federated AE-2, 10 nodes, 10 rounds x 1 epoch, 3 seeds",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.federated",
+      "args": [
+        "--mode",
+        "federated"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Centralized AE-2 reference, 10 nodes pooled, 3 seeds",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.federated",
+      "args": [
+        "--mode",
+        "centralized"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
     }
   ]
 }

@@ -5,7 +5,7 @@ Architecture follows the reference implementation of Farooq, Milano and Borghesi
 
 Each Linear layer (with its activation) is a separate block of `encoder` / `decoder`, so a
 single layer can be frozen or re-initialised by index. This is what the selective
-unfreezing experiments (D3) need.
+unfreezing (fine-tuning only some layers) needs.
 """
 
 from collections.abc import Sequence

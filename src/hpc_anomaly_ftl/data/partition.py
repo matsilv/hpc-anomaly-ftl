@@ -1,6 +1,6 @@
 """Which nodes join the federation and which receive the transferred model.
 
-Decisions (see PROGRESS.md):
+Choices:
 - rack 0 of the M100 dataset, node 3 excluded (55% of its labelled rows are CRITICAL);
 - 10 federated nodes chosen at random with a fixed seed, the other 5 are transfer targets;
 - the partition is the same for every experiment seed, so all methods are compared on

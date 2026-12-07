@@ -2,7 +2,7 @@
 
 Every node draws rows from the same distribution (IID): points near a low-dimensional
 manifold, squashed into [0, 1] like min-max scaled telemetry. Replaced by real Marconi100
-data in Phase 1.
+data in the experiments.
 """
 
 import torch

@@ -1,6 +1,6 @@
 """Choose the anomaly detector on the VALIDATION set (end of the training period).
 
-Variants declared before any measurement (see PROGRESS.md, 2026-12-03):
+Variants declared before any measurement:
 - AE-0: current autoencoder (latent 20), plain mean squared reconstruction error;
 - AE-1: same trained model, per-feature normalised reconstruction error;
 - AE-2: smaller bottleneck (latent 8), per-feature normalised reconstruction error;

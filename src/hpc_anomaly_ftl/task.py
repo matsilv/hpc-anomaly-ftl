@@ -12,7 +12,7 @@ import torch
 from torch import Tensor, nn
 from torch.utils.data import DataLoader, TensorDataset
 
-DEFAULT_LR = 1e-3  # The paper uses 1e-6; see PROGRESS.md for why we deviate.
+DEFAULT_LR = 1e-3  # The reference paper uses 1e-6; 1e-3 is a standard value for RMSprop.
 DEFAULT_EPOCHS = 10
 DEFAULT_BATCH_SIZE = 32
 DEFAULT_PERCENTILE = 98.0

@@ -7,7 +7,7 @@ layers are frozen. Layers are named like `encoder.0` ... `encoder.4`, `decoder.0
 Typical configurations:
 - paper (Farooq et al.): `trainable=decoder_layers(m)`, `reinit=decoder_layers(m)`
 - keep the federated decoder and fine-tune it: `trainable=decoder_layers(m)`, `reinit=()`
-- selective unfreezing (D3): `trainable=encoder_tail(m, k) + decoder_layers(m)`
+- selective unfreezing: `trainable=encoder_tail(m, k) + decoder_layers(m)`
 - no adaptation: `trainable=()` (use the global model as is)
 """
 

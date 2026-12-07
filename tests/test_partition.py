@@ -4,7 +4,7 @@ from hpc_anomaly_ftl.data.partition import default_partition, split_nodes, usabl
 
 
 def test_default_partition_is_the_frozen_one() -> None:
-    # Recorded in PROGRESS.md on 2026-12-03. If this fails (e.g. after a numpy upgrade
+    # The split used by all experiments. If this fails (e.g. after a numpy upgrade
     # changes the random generator), all experiments would silently use other nodes.
     federated, targets = default_partition()
     assert federated == [2, 5, 6, 7, 8, 10, 14, 16, 17, 19]
