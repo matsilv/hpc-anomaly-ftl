@@ -114,7 +114,7 @@ def log_rounds(result: Result) -> None:
     for server_round, metrics in result.train_metrics_clientapp.items():
         mlflow.log_metric("train_loss", float(metrics["train_loss"]), step=server_round)
     for server_round, metrics in result.evaluate_metrics_clientapp.items():
-        for key in ["eval_loss", "val_roc_auc", "val_pr_auc"]:
+        for key in ["eval_loss", "val_roc_auc", "val_pr_auc", "nodes_with_val_anomalies"]:
             if key in metrics:
                 mlflow.log_metric(key, float(metrics[key]), step=server_round)
 

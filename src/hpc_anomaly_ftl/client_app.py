@@ -96,9 +96,12 @@ def local_train(
 def local_evaluate(arrays: ArrayRecord, cfg: ConfigRecord, partition_id: int) -> MetricRecord:
     """Score this node's validation rows with the received (global) model.
 
-    Always reports the mean plain reconstruction error ("eval_loss"). With labelled data
-    it also reports validation ROC-AUC and PR-AUC of the normalised score (as AE-1/AE-2),
-    with the per-feature scale computed on this node's own training rows.
+    Reports the mean plain reconstruction error ("eval_loss") and the validation ROC-AUC
+    and PR-AUC of the normalised score, with the per-feature scale computed on this node's
+    own training rows. Flower requires every node to reply with the SAME metric keys, so a
+    node without anomalies in its validation rows (AUC undefined) sends 0 for the AUCs and
+    `val_has_anomalies = 0`; the server averages the AUCs only over nodes with value 1
+    (see `server_app.aggregate_evaluate_metrics`).
     """
     data = node_data_for(cfg, partition_id)
     x_train = torch.from_numpy(data.x_train)
@@ -108,11 +111,15 @@ def local_evaluate(arrays: ArrayRecord, cfg: ConfigRecord, partition_id: int) ->
     values = {
         "eval_loss": task.reconstruction_errors(model, x_val).mean().item(),
         "num-examples": len(x_val),
+        "val_has_anomalies": 0.0,
+        "val_roc_auc": 0.0,
+        "val_pr_auc": 0.0,
     }
     n_anomalies = int(data.y_val.sum())
     if 0 < n_anomalies < len(data.y_val):
         scale = task.feature_error_scale(model, x_train)
         scores = task.normalized_reconstruction_errors(model, x_val, scale).numpy()
+        values["val_has_anomalies"] = 1.0
         values["val_roc_auc"] = roc_auc_score(data.y_val, scores)
         values["val_pr_auc"] = average_precision_score(data.y_val, scores)
     return MetricRecord(values)

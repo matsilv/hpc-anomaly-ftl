@@ -49,4 +49,15 @@ def test_local_evaluate_returns_error_on_held_out_rows() -> None:
     metrics = local_evaluate(arrays, _cfg(), partition_id=0)
     assert metrics["eval_loss"] > 0
     assert metrics["num-examples"] == ROWS - int(ROWS * 0.8)
-    assert "val_roc_auc" not in metrics  # synthetic data has no anomaly labels
+    assert metrics["val_has_anomalies"] == 0.0  # synthetic data has no anomaly labels
+
+
+def test_evaluate_metrics_have_the_same_keys_on_every_node() -> None:
+    # Flower rejects a round if the nodes' evaluation replies have different metric keys.
+    _, arrays = _global_arrays()
+    a = local_evaluate(arrays, _cfg(), partition_id=0)
+    b = local_evaluate(arrays, _cfg(), partition_id=1)
+    assert set(a.keys()) == set(b.keys())
+    assert {"eval_loss", "num-examples", "val_has_anomalies", "val_roc_auc", "val_pr_auc"} <= set(
+        a.keys()
+    )
