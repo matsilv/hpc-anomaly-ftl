@@ -20,16 +20,20 @@ from flwr.clientapp import ClientApp
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 from hpc_anomaly_ftl import synthetic, task
-from hpc_anomaly_ftl.data.preprocess import NodeData, load_node
+from hpc_anomaly_ftl.data.preprocess import NodeData, load_node_cached
 from hpc_anomaly_ftl.model import DenseAutoencoder
 
 app = ClientApp()
 
 
-@lru_cache(maxsize=4)
-def _load_m100_node(rack_dir: str, node: int) -> NodeData:
-    """Load (once per worker process) one real node; later rounds reuse it."""
-    return load_node(Path(rack_dir) / f"{node}.parquet")
+@lru_cache(maxsize=1)
+def _load_m100_node(rack_dir: str, node: int, cache_dir: str) -> NodeData:
+    """Load one real node from the preprocessed cache (once per worker process).
+
+    The experiment script fills the cache before the simulation starts, so clients only
+    read small arrays and never run the memory-hungry pandas preprocessing.
+    """
+    return load_node_cached(Path(rack_dir) / f"{node}.parquet", cache_dir=Path(cache_dir))
 
 
 def _synthetic_node(cfg: ConfigRecord, partition_id: int) -> NodeData:
@@ -61,7 +65,9 @@ def node_data_for(cfg: ConfigRecord, partition_id: int) -> NodeData:
     """This client's data: a real M100 node or a synthetic one."""
     if cfg["data"] == "m100":
         nodes = list(cfg["nodes"])
-        return _load_m100_node(str(cfg["rack-dir"]), int(nodes[partition_id]))
+        return _load_m100_node(
+            str(cfg["rack-dir"]), int(nodes[partition_id]), str(cfg["cache-dir"])
+        )
     return _synthetic_node(cfg, partition_id)
 
 

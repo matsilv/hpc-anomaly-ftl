@@ -26,6 +26,7 @@ DEFAULTS: dict[str, int | float | str | list[int]] = {
     "input-dim": 20,  # synthetic data only; M100 nodes have 352 features
     "rows-per-node": 256,  # synthetic data only
     "rack-dir": "data/raw/rack0",
+    "cache-dir": "data/processed",  # preprocessed nodes (see preprocess.load_node_cached)
     "nodes": [],  # M100 only: node number of each client, indexed by partition-id
 }
 

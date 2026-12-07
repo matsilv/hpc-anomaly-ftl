@@ -243,6 +243,68 @@ def load_node(
     )
 
 
+# Bump this whenever the preprocessing logic changes, so old cache files are not reused.
+CACHE_VERSION = 1
+DEFAULT_CACHE_DIR = Path("data/processed")
+_ARRAY_FIELDS = ["x_train", "x_val", "y_val", "x_test", "y_test"]
+_COUNT_FIELDS = ["train_anomalies_excluded", "anomalies_lost_to_missing", "outage_rows_excluded"]
+
+
+def cache_path(path: Path, cache_dir: Path, settings: dict) -> Path:
+    """Cache file of one node: rack, node and every preprocessing setting in the name."""
+    rack = Path(path).parent.name
+    parts = [f"v{CACHE_VERSION}", rack, f"node{Path(path).stem}"]
+    for key in sorted(settings):
+        parts.append(f"{key}-{settings[key]}")
+    return cache_dir / ("_".join(parts) + ".npz")
+
+
+def load_node_cached(
+    path: Path,
+    cache_dir: Path = DEFAULT_CACHE_DIR,
+    train_fraction: float = DEFAULT_TRAIN_FRACTION,
+    max_episode_hours: float | None = DEFAULT_MAX_EPISODE_HOURS,
+    split: str = "temporal",
+    split_seed: int = 0,
+    val_fraction: float = DEFAULT_VAL_FRACTION,
+) -> NodeData:
+    """Like `load_node`, but stores the result and reuses it.
+
+    Preprocessing with pandas briefly needs ~1.5 GB per node; the cached arrays need
+    ~0.1 GB. Running it once per node, before a simulation, keeps the clients small.
+    """
+    settings = {
+        "train_fraction": train_fraction,
+        "max_episode_hours": max_episode_hours,
+        "split": split,
+        "split_seed": split_seed,
+        "val_fraction": val_fraction,
+    }
+    cached = cache_path(path, cache_dir, settings)
+    if cached.exists():
+        with np.load(cached) as stored:
+            values = {}
+            for field in _ARRAY_FIELDS:
+                values[field] = stored[field]
+            for field in _COUNT_FIELDS:
+                values[field] = int(stored[field])
+            return NodeData(
+                node_id=int(stored["node_id"]),
+                feature_names=stored["feature_names"].tolist(),
+                **values,
+            )
+
+    node_data = load_node(path, **settings)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    to_store = {"node_id": node_data.node_id, "feature_names": np.array(node_data.feature_names)}
+    for field in _ARRAY_FIELDS + _COUNT_FIELDS:
+        to_store[field] = getattr(node_data, field)
+    temporary = cached.with_name(cached.stem + ".tmp.npz")
+    np.savez(temporary, **to_store)
+    temporary.replace(cached)  # never leave a half-written cache file behind
+    return node_data
+
+
 def node_files(rack_dir: Path) -> list[Path]:
     """Node Parquet files of a rack, sorted by node number (2, 3, ..., 10, not 10, 2, 3)."""
     files = list(rack_dir.glob("*.parquet"))
