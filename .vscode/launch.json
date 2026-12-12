@@ -211,6 +211,8 @@
       "args": [
         "--setup",
         "paper-like",
+        "--variants",
+        "AE-0",
         "--seeds",
         "0",
         "1",
@@ -320,6 +322,15 @@
         "--mode",
         "centralized"
       ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": true
+    },
+    {
+      "name": "Report: generate LaTeX tables from results",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "hpc_anomaly_ftl.report_tables",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "justMyCode": true

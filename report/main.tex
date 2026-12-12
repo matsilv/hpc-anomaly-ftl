@@ -1,0 +1,353 @@
+% Report template. Red [placeholders] mark text still to be written.
+%
+% Tables and numbers come from the result CSVs and must not be typed by hand:
+%   python -m hpc_anomaly_ftl.report_tables --results results --out report/generated
+% then upload the whole report/ folder to Overleaf (main.tex, references.bib, generated/).
+% Numbers in the text: use the macros in generated/numbers.tex, e.g. \rocFedZ.
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\input{generated/numbers}
+
+% Placeholder for text still to be written (remove before publishing).
+\newcommand{\fillme}[1]{\textcolor{red}{[\textit{#1}]}}
+
+\title{An Experimental Evaluation of Federated Learning on Marconi100 Dataset}
+\author{Mattia Silvestri}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This report summarises a short experimental evaluation of Federated Learning for anomaly
+detection on telemetry data from Marconi100, a production Tier-0 supercomputer. It follows
+the setup of a recent study on federated transfer learning for HPC
+systems~\cite{farooq2026ftl}, using public data from a subset of its racks.
+
+We start from a simple model-free baseline, which scores each row by its distance from the
+node's normal training data. We then train dense autoencoders in three different modes and
+compare them.
+First, we train an autoencoder on each node's data independently.
+We then apply a Federated Learning approach, namely FedAvg, and investigate whether it
+provides any gains.
+Finally, assuming that privacy is not a concern, we train another autoencoder on the data
+pooled from all the nodes.
+
+We found that none of the three autoencoders provides any tangible benefit compared to the
+model-free baseline. Their ROC-AUC on the test period is close to that of a random detector
+(\rocFedLocal{} local, \rocFedFederated{} federated, \rocFedCentral{} centralised), and
+FedAvg does not significantly change the local results. The model-free baseline does better
+(\rocFedZ{}), but it is still far from a usable detector.
+
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+\section{Introduction}
+
+Modern High-Performance Computing (HPC) systems are growing in complexity, and ensuring
+reliability and a prompt reaction to faults is of paramount importance.
+Today, anomaly detection approaches mainly rely on machine learning and deep learning models
+to learn complex patterns in the telemetry data.
+
+However, collecting data from all the nodes and then training a single model might not be
+feasible. One of the main reasons is privacy: data cannot leave the node where they reside.
+Another is the volume of telemetry that would have to be moved and stored centrally.
+
+Federated learning (FL) aims at overcoming this issue by training local models on each node
+and sending the updated neural network weights back to a central server, which averages them.
+This way, data never leave the node where they are located, but a central model can still
+learn patterns from the data of all the nodes. For example, if a node has little data, a
+dense autoencoder used as an anomaly detector might perform poorly on its own; with FL, it can
+benefit from the data of the other nodes.
+
+Farooq et al.~\cite{farooq2026ftl} applied federated and transfer learning to anomaly detection
+on Marconi100 and reported large F1 gains. Inspired by their work, we re-implement the federated
+part with Flower~\cite{beutel2020flower} and PyTorch on public Marconi100
+data~\cite{borghesi2023m100,borghesi2023zenodo}. Transfer to unseen nodes is left to future work.
+Our contributions are:
+\begin{itemize}
+  \item a re-implementation that is easy to extend;
+  \item a stricter evaluation protocol (temporal split, model selection on a validation period,
+        threshold-free metrics);
+  \item a model-free baseline, which turns out to beat every autoencoder;
+  \item an analysis of why dense autoencoders struggle on these labels.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Data and evaluation protocol}
+\label{sec:data}
+
+Our evaluation is focused on the telemetry data of the Marconi100 supercomputer. The dataset
+is publicly available on Zenodo~\cite{borghesi2023zenodo}; for more details, we refer the
+reader to~\cite{borghesi2023m100}. Each row aggregates 15 minutes of IPMI metrics of one node
+(average, standard deviation, minimum and maximum) and carries the Nagios state of the node:
+we treat OK as normal and CRITICAL as anomalous, and drop rows with other states or with
+missing features.
+In our experiments, we consider rack 0, 1 and 2 for the validation but only node 0 for the final evaluation on test set. From rack 0 we exclude node 3: 55\% of its rows are
+labelled as critical, which is probably due to a maintenance operation rather than an actual
+operational issue. Table~\ref{tab:data} summarises the remaining nodes.
+
+We performed a few preprocessing operations, described below.
+
+Each CPU has the same number of
+active cores, but the core identifiers might differ from node to node. We thus rename the core
+identifiers and align them among the nodes, in order to have consistent feature names.
+We remove the episodes labelled as critical for more than 24 consecutive hours, which look
+like outages or maintenance rather than anomalies; this also lowers the share of anomalies in
+the test set, compared with~\cite{farooq2026ftl}.
+We split the data of each node temporally into training, validation and test sets, with
+proportions of 50\%, 10\% and 40\%, respectively. A random split would leak information,
+since neighbouring rows are almost identical, and would hide the drift over time. The
+autoencoders are trained on the normal training rows only; the validation set is used to
+choose between model variants, and the test set only once, for the final comparison.
+Each feature is rescaled to the range $[0, 1]$ with a min-max scaler, whose minimum and
+maximum are computed on the normal training rows of each node. It might thus occur that a
+feature in the test set exceeds this range.
+
+As evaluation metrics, we primarily compute the threshold-free ROC-AUC and PR-AUC.
+As the threshold, we select the 98th percentile of the anomaly scores of the normal training
+rows, separately for each node, and then compute precision, recall, F1-score and false alarm
+rate. F1 is a secondary metric here: by construction, this threshold flags about 2\% of the
+normal rows, whatever the detector. Since anomalies are rare in this dataset
+(\shareTestMin--\shareTestMax{} of the test rows), even a detector that finds every anomaly
+would have low precision.
+
+Our results are not directly comparable with those of~\cite{farooq2026ftl}: the split,
+the handling of long outages and the threshold rule differ, and they strongly affect F1.
+We thus do not consider them in our experimental evaluation.
+
+\begin{table}[t]
+\centering
+\small
+\input{generated/data}
+\caption{Test period per node (rack 0). ``Role'': nodes used in the federation or held out as
+target nodes. ``Share'': fraction of test rows labelled as anomalous.}
+\label{tab:data}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Methods}
+\label{sec:methods}
+
+We employ the same autoencoder architecture and training recipe as the authors' code
+of~\cite{farooq2026ftl}: dense layers with 100, 80, 60 and 40 units, a latent space of
+size 20, a sigmoid output layer, RMSprop and the MSE loss, 10 epochs and batch size 32.
+The main difference lies in the learning rate: we adopt $10^{-3}$, a standard value for
+RMSprop, instead of $10^{-6}$. Note also that the public data have fewer features than
+the datasets of~\cite{farooq2026ftl}.
+
+All models are trained in the same way; we experiment with three variants, which differ in
+the anomaly score and in the latent size:
+\begin{itemize}
+    \item \textsc{AE-0}: the score is the plain reconstruction MSE (as in the reference paper);
+    \item \textsc{AE-1}: the score is the per-feature normalised error;
+    \item \textsc{AE-2}: same as \textsc{AE-1}, but with a latent size of 8.
+\end{itemize}
+For the per-feature normalised error, each feature's squared reconstruction error is divided
+by its mean value on the normal training rows of the node, and the resulting ratios are
+averaged over the features. This prevents features that are always badly reconstructed
+(e.g.\ noisy sensors) from dominating the score.
+
+These variants are compared with a model-free baseline, the z-distance:
+\[
+  z^{(i)} = \frac{1}{d}\sum_{k=1}^{d}\left(\frac{x^{(i)}_k-\mu_k}{\sigma_k}\right)^2 ,
+\]
+where $x^{(i)}$ is a test row with $d$ features, and $\mu_k$ and $\sigma_k$ are the mean and
+standard deviation of feature $k$ over the $N$ normal training rows of the node
+($\sigma_k = 1$ for constant features). Note that the z-distance equals (up to constant
+features) the normalised reconstruction error of a model that always outputs the training mean.
+
+The choice among the three variants was made on the validation set (Table~\ref{tab:validation}).
+Only the best candidate, \textsc{AE-2}, was then trained in a federated fashion and compared with
+the same variant trained on local data, i.e.\ a separate model per node.
+For the federated training, we randomly chose \nNodesFed{} nodes, and used FedAvg with all
+nodes taking part in every round, weighting each node by its number of training rows.
+We trained the federated model for $R=10$ rounds of $E=1$ local epoch.
+For comparison, we also trained a model in a centralised fashion: a single model trained for
+10 epochs on the pooled training rows of the same \nNodesFed{} nodes.
+Every model is evaluated on each node separately: the per-feature normalisation and the
+threshold are computed on that node's normal training rows. All results are averaged over
+three seeds.
+
+To compare two methods, we use the paired Wilcoxon signed-rank test~\cite{wilcoxon1945}
+over the nodes: for each node, we take the difference between the two methods' ROC-AUC
+(averaged over seeds), and the test checks whether these differences are systematically
+positive or negative. It is based on ranks, so a single node with a large difference
+cannot dominate the result. With only \nNodesFed{} nodes, the test has low power: a
+non-significant result means that we cannot detect a difference, not that the methods
+are equivalent.
+
+% ---------------------------------------------------------------------------
+\section{Results}
+
+\subsection{Model selection on the validation period}
+
+First, we compared the variants on the validation set of racks 0, 1 and 2
+(Table~\ref{tab:validation}). Both \textsc{AE-1} and \textsc{AE-2} perform noticeably better
+than \textsc{AE-0}: we thus believe that the per-feature score normalisation is indeed useful
+in improving the detection results. \textsc{AE-1} and \textsc{AE-2} are close; \textsc{AE-2}
+has the highest mean ROC-AUC over the three racks, mainly thanks to rack 1, so we chose it as
+the model and scoring approach for the federated experiments.
+
+Note, however, that the model-free baseline beats every autoencoder variant on
+\nZBestVal{} out of \nValNodes{} nodes, with a mean ROC-AUC of \valRocZ{} against
+\valRocAEtwo{} for \textsc{AE-2}, and thus it is the best method. On racks 1 and 2, all
+autoencoders are even below 0.5: they rank the anomalies \emph{lower} than the normal rows.
+
+\begin{table}[t]
+\centering
+\small
+\input{generated/validation}
+\caption{Mean validation ROC-AUC per score and rack (one seed). ``z best'': nodes where the
+z-distance beats every autoencoder variant.}
+\label{tab:validation}
+\end{table}
+
+\subsection{Local detectors on the test period}
+
+The results on the test set of the \nNodesLocal{} nodes of rack 0 are reported in
+Table~\ref{tab:local}, for each node and as a mean over nodes.
+\textsc{AE-2} performs only slightly better than a random detector in terms of ROC-AUC
+(\rocLocalAE{}), while the model-free baseline provides a non-negligible improvement
+(\rocLocalZ{}) and is better on \nZBetterLocal{} out of \nNodesLocal{} nodes. \textsc{AE-2}
+is clearly better only on node 6.
+In terms of PR-AUC, both methods perform better than a random detector, with the model-free
+baseline slightly ahead; however, the absolute values remain very low, as expected with such
+rare anomalies.
+Finally, the model-free baseline raises about the expected share of false alarms
+(\faLocalZ{} against the nominal 2\%), whereas \textsc{AE-2} raises more than twice as many
+(\faLocalAE{}). The threshold of \textsc{AE-2} is computed on the rows it was trained on,
+whose errors are optimistically low, and the test period drifts away from the training one;
+the z-distance has no training to overfit.
+
+\begin{table}[t]
+\centering
+\small
+\input{generated/local}
+\caption{Local detectors on the test period (rack 0). AE-2: mean over 3 seeds; z: z-distance.
+``Random PR-AUC'' is the anomaly share, the PR-AUC of a random score. False alarms: fraction of
+normal test rows above the threshold (nominal 2\%).}
+\label{tab:local}
+\end{table}
+
+\subsection{Federated and centralised training}
+\label{federated}
+
+In this section, we compare \textsc{AE-2} trained on each node's local data
+(\textsc{Local AE-2}), the model trained with FL (\textsc{Federated}), the model trained in a
+centralized fashion on the data pooled from the federated nodes (\textsc{Centralized}), and
+the \textsc{z-distance}. We consider only the \nNodesFed{} nodes participating in the FL
+training; the held-out nodes will be used in future work on federated transfer learning.
+
+As shown in Table~\ref{tab:federated}, \textsc{Local AE-2} and \textsc{Centralized} provide
+similar performance. They perform slightly above random in terms of mean ROC-AUC, and about
+3--4$\times$ better than a random detector in terms of mean PR-AUC, although the latter
+remains low in absolute value. Both methods raise more than twice the expected share of
+false alarms (2\%).
+The \textsc{Federated} approach performs slightly worse than a random detector in terms of
+ROC-AUC, but it is still about 3$\times$ better in terms of PR-AUC. However, its mean
+false-alarm rate is close to the expected one.
+All the autoencoders provide a similar mean F1 score.
+
+Similarly to what we found in the previous section, the \textsc{z-distance} outperforms all
+the other methods, especially in terms of mean ROC-AUC, whereas the gap is less pronounced for
+the other metrics.
+
+Since the difficulty of anomaly detection varies from node to node (e.g.\ node 2 is hard for
+all the model-based methods, whereas node 6 is easier for all of them), we compare the methods
+with the paired Wilcoxon signed-rank test (Table~\ref{tab:paired}).
+No pairwise difference is significant at the 5\% level; the closest is the z-distance against
+the local \textsc{AE-2} (\diffZLocal, better on \winsZLocal{} nodes, $p=\pZLocal$), which is
+consistent with the validation results on three racks.
+
+Here we provide an intuition on why the autoencoder-based approaches lose to the model-free
+baseline.
+
+The autoencoder reconstruction error measures the distance from the learned normal pattern,
+i.e.\ how well a row follows the usual relations between sensors, whereas the z-distance
+measures the distance from the usual operating point.
+For example, a node with low CPU usage and low temperature is well reconstructed by an
+autoencoder, since this state is physically plausible: low load and low temperature go
+together.
+
+On the other hand, the z-distance measures how far the current operating condition
+is from the usual one, and a node with low CPU usage and temperature is unusual, since in
+HPC systems nodes usually run at high load.
+
+This is consistent with the validation results on racks 1 and 2, where the labelled episodes
+look like idle, cold nodes: these rows are even easier to reconstruct than the normal ones,
+and all the autoencoders score below 0.5 in terms of ROC-AUC (Table~\ref{tab:validation}).
+Conversely, an autoencoder would be the better choice for anomalies that break the relations
+between sensors while keeping each value in its usual range (e.g.\ a temperature sensor stuck
+at a typical value while the load changes); however, these are not the events that the labels
+of this dataset mark.
+
+\begin{table}[t]
+\centering
+\small
+\input{generated/federated}
+\caption{Test ROC-AUC per federated node (mean over 3 seeds), then means over nodes of each
+metric. All models use AE-2 and each node's own threshold.}
+\label{tab:federated}
+\end{table}
+
+\begin{table}[t]
+\centering
+\small
+\input{generated/paired}
+\caption{Paired comparisons over the \nNodesFed{} federated nodes (test ROC-AUC, mean over
+seeds). Wilcoxon signed-rank test, two-sided.}
+\label{tab:paired}
+\end{table}
+
+% Optional figure: validation ROC-AUC per federated round.
+% \begin{figure}[t]
+% \centering
+% \includegraphics[width=0.7\linewidth]{figures/federated_rounds.pdf}
+% \caption{...}
+% \label{fig:rounds}
+% \end{figure}
+
+% ---------------------------------------------------------------------------
+\section{Conclusions and future work}
+In this report, we provide an experimental analysis of federated learning for
+autoencoder-based anomaly detection on real data from Marconi100.
+The results show that the autoencoder reconstruction error is not able to correctly capture
+the anomalies labelled by Nagios in this dataset.
+This limitation prevents us from drawing any conclusion on the actual benefit of FL over
+locally trained autoencoders.
+On the other hand, a simple model-free baseline, the z-distance, identifies the anomalies
+more effectively, although it is still far from a usable detector.
+
+However, our test comparisons are limited to a single rack (the model selection uses three).
+This is useful to provide preliminary results and insights on the data, but it should not be
+considered a comprehensive evaluation of the actual benefits or limitations of federated
+learning.
+
+As future work, we plan to investigate, on a larger number of racks, whether the
+reconstruction error of an autoencoder can actually be used to identify these anomalies, for
+example by combining it with the distance from the usual operating point, as in density-based
+approaches~\cite{zong2018dagmm}.
+Moreover, as mentioned in Section~\ref{sec:federated}, once we find a setup where the
+autoencoder actually wins, we aim to test federated transfer learning on the held-out nodes.
+
+\paragraph{Reproducibility.}
+The code to reproduce the experiments can be found at https://github.com/matsilv/hpc-anomaly-ftl.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

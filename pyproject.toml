@@ -1,13 +1,12 @@
 [project]
 name = "hpc-anomaly-ftl"
 version = "0.0.1"
-description = "Federated transfer learning for anomaly detection on HPC nodes (Marconi100), with selective encoder unfreezing."
+description = "Federated transfer learning for anomaly detection on HPC nodes (Marconi100)"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Mattia Silvestri" }]
 requires-python = ">=3.11"
-# Runtime dependencies (torch, flwr, pandas, ...) are added in the phase that needs them.
 dependencies = [
     "flwr[simulation]>=1.44,<1.45",
     "matplotlib>=3.9",
@@ -16,6 +15,7 @@ dependencies = [
     "pandas>=2",
     "pyarrow>=17",
     "scikit-learn>=1.5",
+    "scipy>=1.11",
     "torch>=2.15,<2.16",
 ]
 
